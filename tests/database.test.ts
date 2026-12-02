@@ -303,5 +303,34 @@ test('PostgreSQL yetki politikaları ve revize işlemi',async t=>{
   await db.query('select public.delete_employee($1)',[other]);
   assert.deepEqual(await read(id),{assignee_id:ids[2],assignee_ids:[ids[2]],notes:'Ek bilgi'});
  });
+ await db.exec('reset role');
+ const migration012=await readFile(new URL('../supabase/migrations/012_delete_attachment.sql',import.meta.url),'utf8');
+ await db.exec(migration012);
+ await db.exec(migration012); // tekrar çalıştırılabilir
+ await t.test('dosyayı yalnızca yükleyen, talebi açan veya süper admin siler',async()=>{
+  await db.exec('reset role');
+  await db.query('update public.profiles set active=true where id=any($1)',[[ids[0],ids[2],ids[3]]]);
+  await login(2);
+  const task=(await db.query<{id:string}>(`insert into public.tasks(title,description,category,brand,creator_id,assignee_id,status) values('Dosyalı iş','Örnek','Diğer Talepler','İç Ekip',$1,$2,'Atandı') returning id`,[ids[2],ids[0]])).rows[0].id;
+  const add=async(uploader:number)=>{
+   await db.exec('reset role');
+   const path=`${ids[uploader]}/${task}/${Math.random().toString(36).slice(2)}.png`;
+   await db.query('insert into storage.objects(bucket_id,name) values($1,$2)',['task-files',path]);
+   await login(uploader);
+   return (await db.query<{id:string}>(`insert into public.attachments(task_id,uploader_id,name,size,mime,path,kind) values($1,$2,'a.png',1,'image/png',$3,'brief') returning id`,[task,ids[uploader],path])).rows[0].id;
+  };
+  const byAdmin=await add(0);
+  await login(3);
+  await assert.rejects(db.query('select public.delete_attachment($1)',[byAdmin]),/yalnızca yükleyen/);
+  await login(2); // talebi açan
+  assert.ok((await db.query<{delete_attachment:string}>('select public.delete_attachment($1)',[byAdmin])).rows[0].delete_attachment.includes(task));
+  const own=await add(3);
+  await login(3); // yükleyen
+  await db.query('select public.delete_attachment($1)',[own]);
+  const other=await add(3);
+  await login(0); // süper admin
+  await db.query('select public.delete_attachment($1)',[other]);
+  await assert.rejects(db.query('select public.delete_attachment($1)',[other]),/bulunamadı/);
+ });
  }finally{await db.close()}
 });

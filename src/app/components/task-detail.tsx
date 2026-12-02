@@ -1,9 +1,10 @@
 'use client';
 import { useState } from 'react';
-import { Archive, CornerDownRight, Download, FileText, Paperclip, RotateCcw, XCircle } from 'lucide-react';
-import { type Message, type Task, assignableProfiles, assigneeNames, assigneesOf, canEdit, canManage } from '@/lib/domain';
+import { Archive, CornerDownRight, Download, FileText, Paperclip, RotateCcw, Trash2, XCircle } from 'lucide-react';
+import { type Attachment, type Message, type Task, assignableProfiles, assigneeNames, assigneesOf, canEdit, canManage } from '@/lib/domain';
 import { type WorkflowState, canRequestRevision, categoryLabels, taskProgress, workflowPatch, workflowState, workflowStates } from '@/lib/workflow';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -14,6 +15,12 @@ const NONE = '__none';
 
 export function TaskDetail({ task: selected, p, go }: { task: Task; p: Props; go: (path: string) => void }) {
   const profile = (id: string | null) => p.data.profiles.find(u => u.id === id);
+  // Görsel ve PDF'ler yeni sekmede indirilmez; pencerede açılır, indirme oradan yapılır.
+  const [preview, setPreview] = useState<{ file: Attachment; url: string } | null>(null);
+  const openFile = (a: Attachment) => {
+    if (a.mime.startsWith('image/') || a.mime === 'application/pdf') p.onPreview(a, url => setPreview({ file: a, url }));
+    else p.onDownload(a);
+  };
   const files = p.data.attachments.filter(a => a.task_id === selected.id);
   const history = p.data.events.filter(e => e.task_id === selected.id);
   const assignees = assigneesOf(selected);
@@ -25,6 +32,19 @@ export function TaskDetail({ task: selected, p, go }: { task: Task; p: Props; go
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <Dialog open={!!preview} onOpenChange={open => { if (!open) setPreview(null); }}>
+        <DialogContent className="max-h-[90vh] sm:max-w-4xl">
+          <DialogTitle className="truncate pr-8">{preview?.file.name}</DialogTitle>
+          <DialogDescription className="sr-only">Dosya önizlemesi</DialogDescription>
+          {preview && (preview.file.mime === 'application/pdf'
+            ? <iframe src={preview.url} title={preview.file.name} className="h-[70vh] w-full rounded-lg border" />
+            // eslint-disable-next-line @next/next/no-img-element
+            : <img src={preview.url} alt={preview.file.name} className="mx-auto max-h-[70vh] max-w-full rounded-lg object-contain" />)}
+          <div className="flex justify-end">
+            <Button type="button" onClick={() => preview && p.onDownload(preview.file)}><Download /> İndir</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <div className="flex min-w-0 flex-col gap-4">
         {selected.archived_at && (
           <p className="flex items-center gap-2 rounded-lg bg-secondary px-3 py-2.5 text-sm text-muted-foreground">
@@ -53,8 +73,8 @@ export function TaskDetail({ task: selected, p, go }: { task: Task; p: Props; go
           {files.length > 0 && (
             <ul className="mb-4 divide-y rounded-lg border">
               {files.map(a => (
-                <li key={a.id}>
-                  <button type="button" onClick={() => p.onDownload(a)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none">
+                <li key={a.id} className="flex items-center">
+                  <button type="button" onClick={() => openFile(a)} className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none">
                     <FileText className="size-4 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 flex-1 truncate font-medium">{a.name}</span>
                     <span className={cn('rounded px-1.5 py-px text-[11px] font-semibold', a.kind === 'delivery' ? 'bg-state-done/12 text-state-done' : 'bg-secondary text-muted-foreground')}>
@@ -63,6 +83,20 @@ export function TaskDetail({ task: selected, p, go }: { task: Task; p: Props; go
                     <span className="hidden text-xs text-muted-foreground sm:inline">{formatDate(a.created_at)}</span>
                     <Download className="size-4 shrink-0 text-muted-foreground" />
                   </button>
+                  {(a.uploader_id === p.person.id || selected.creator_id === p.person.id || p.person.role === 'super_admin') && (
+                    <ConfirmAction
+                      destructive
+                      title="Dosya silinsin mi?"
+                      description={`"${a.name}" kalıcı olarak silinir. Bu işlem geri alınamaz.`}
+                      confirmLabel="Dosyayı sil"
+                      onConfirm={() => p.onDeleteFile(a)}
+                      trigger={
+                        <Button type="button" variant="ghost" size="icon" disabled={p.busy} aria-label={`${a.name} dosyasını sil`} className="mr-1 shrink-0 text-muted-foreground hover:text-destructive">
+                          <Trash2 />
+                        </Button>
+                      }
+                    />
+                  )}
                 </li>
               ))}
             </ul>

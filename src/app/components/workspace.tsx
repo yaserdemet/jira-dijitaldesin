@@ -268,6 +268,19 @@ export default function Workspace(){
   await load();
   notify(result.fileError?'Talep silindi, ancak bazı dosyalar depodan silinemedi.':'Talep kalıcı olarak silindi.');
  }
+ async function deleteFile(a:Attachment){
+  const task=data.tasks.find(t=>t.id===a.task_id);
+  if(!person||(a.uploader_id!==person.id&&person.role!=='super_admin'&&task?.creator_id!==person.id))throw new Error('Dosyayı yalnızca yükleyen, talebi açan kişi veya süper admin silebilir.');
+  if(demo){
+   const d=demoData.current;
+   commit({...d,attachments:d.attachments.filter(x=>x.id!==a.id),logs:[log('Dosya silindi',a.task_id,a.name),...d.logs]});
+   notify('Dosya silindi.');
+   return;
+  }
+  const result=await postWithSession('/api/attachments/delete',{id:a.id});
+  await load();
+  notify(result.fileError?'Dosya silindi, ancak depodan kaldırılamadı.':'Dosya silindi.');
+ }
  async function clearLogs(){
   if(person?.role!=='super_admin')throw new Error('Denetim kayıtlarını yalnızca süper admin silebilir.');
   if(demo){
@@ -288,6 +301,7 @@ export default function Workspace(){
   if(demo){await putDemoFile(id,file);commit({...demoData.current,attachments:[...demoData.current.attachments,record],logs:[log('Dosya eklendi',taskId,file.name),...demoData.current.logs]})}
   else {const {error}=await supabase!.storage.from('task-files').upload(path,file,{contentType:file.type,upsert:false});if(error)throw error;const {error:e}=await supabase!.from('attachments').insert(record);if(e){await supabase!.storage.from('task-files').remove([path]);throw e}}
  }
+ async function fileUrl(a:Attachment){if(demo)return URL.createObjectURL(await getDemoFile(a.id));const {data,error}=await supabase!.storage.from('task-files').createSignedUrl(a.path,300);if(error)throw error;return data.signedUrl}
  async function openFile(a:Attachment){if(demo){download(await getDemoFile(a.id),a.name)}else{const {data,error}=await supabase!.storage.from('task-files').createSignedUrl(a.path,60,{download:a.name});if(error)throw error;const link=document.createElement('a');link.href=data.signedUrl;link.rel='noopener';link.target='_blank';link.click()}}
  async function adminAction(body:Record<string,unknown>){if(person?.role!=='super_admin')throw new Error('Süper admin yetkisi gerekli.');if(demo){if(body.action==='responsibilities'){
    commit({...demoData.current,profiles:data.profiles.map(p=>p.id===body.id?{...p,technical_assignee:Boolean(body.technical),design_assignee:Boolean(body.design)}:p),logs:[log('Bölüm sorumluları güncellendi',String(body.id)),...data.logs]});
@@ -299,7 +313,7 @@ export default function Workspace(){
  if(!person)return <Login busy={busy} configured={!!supabase} allowDemo={demoAllowed} onDemo={startDemo} error={error} run={run} session={session} onLogout={()=>run(async()=>{await supabase?.auth.signOut();setSession(null);setError('')})}/>;
  const clearError=()=>setError('');
  return <>
-  <WorkflowScreen data={data} person={person} demo={demo} busy={busy} notices={notices} guides={guides} error={creating||addingUser||pwTarget?'':error} toast={toast} onUser={p=>{setPerson(p);navigate('/')}} onLogout={()=>run(async()=>{if(!demo)await supabase!.auth.signOut();setDemo(false);setPerson(null);setData(empty)})} onCreate={c=>navigate('/yeni?kategori='+encodeURIComponent(c))} onUpdate={(t,patch,note)=>run(()=>updateTask(t,patch,note))} onArchive={ts=>run(()=>archiveTasks(ts))} onMessage={(t,body,recipient,parent,kind)=>run(()=>addMessage(t,body,kind,recipient,parent))} onFiles={(t,files,kind)=>run(async()=>{files.forEach(validateFile);for(const f of files)await upload(t.id,f,kind);await load();notify('Dosyalar eklendi.')})} onDownload={a=>run(()=>openFile(a))} onRead={ids=>run(()=>markRead(ids))} onGuide={(title,body)=>run(()=>addGuide(title,body))} onClearLogs={()=>run(clearLogs)} onDeleteTask={t=>run(()=>deleteTask(t))} onResponsibilities={(id,technical,design)=>run(()=>adminAction({action:"responsibilities",id,technical,design}))} onAddUser={()=>setAddingUser(true)} onPassword={setPwTarget} onActive={p=>run(()=>adminAction({action:'active',id:p.id,active:!p.active}))} onDelete={p=>run(()=>adminAction({action:'delete',id:p.id}))}/>
+  <WorkflowScreen data={data} person={person} demo={demo} busy={busy} notices={notices} guides={guides} error={creating||addingUser||pwTarget?'':error} toast={toast} onUser={p=>{setPerson(p);navigate('/')}} onLogout={()=>run(async()=>{if(!demo)await supabase!.auth.signOut();setDemo(false);setPerson(null);setData(empty)})} onCreate={c=>navigate('/yeni?kategori='+encodeURIComponent(c))} onUpdate={(t,patch,note)=>run(()=>updateTask(t,patch,note))} onArchive={ts=>run(()=>archiveTasks(ts))} onMessage={(t,body,recipient,parent,kind)=>run(()=>addMessage(t,body,kind,recipient,parent))} onFiles={(t,files,kind)=>run(async()=>{files.forEach(validateFile);for(const f of files)await upload(t.id,f,kind);await load();notify('Dosyalar eklendi.')})} onDownload={a=>run(()=>openFile(a))} onDeleteFile={a=>run(()=>deleteFile(a))} onPreview={(a,show)=>run(async()=>show(await fileUrl(a)))} onRead={ids=>run(()=>markRead(ids))} onGuide={(title,body)=>run(()=>addGuide(title,body))} onClearLogs={()=>run(clearLogs)} onDeleteTask={t=>run(()=>deleteTask(t))} onResponsibilities={(id,technical,design)=>run(()=>adminAction({action:"responsibilities",id,technical,design}))} onAddUser={()=>setAddingUser(true)} onPassword={setPwTarget} onActive={p=>run(()=>adminAction({action:'active',id:p.id,active:!p.active}))} onDelete={p=>run(()=>adminAction({action:'delete',id:p.id}))}/>
   {creating&&<CreateDialog key={createCategory} tourUser={demo?'demo':person.id} profiles={data.profiles} category={createCategory} onCategory={c=>{history.replaceState(null,'','/yeni?kategori='+encodeURIComponent(c));setCreateCategory(c)}} busy={busy} error={error} onClearError={clearError} onClose={()=>{setCreating(false);navigate('/')}} onSubmit={(input,files)=>run(()=>createTask(input,files))}/>}
   {addingUser&&<AddUserDialog busy={busy} demo={demo} error={error} onClearError={clearError} onClose={()=>setAddingUser(false)} onSubmit={b=>run(()=>adminAction(b))}/>}
   {pwTarget&&<PasswordDialog busy={busy} target={pwTarget} self={pwTarget.id===person.id} error={error} onClearError={clearError} onClose={()=>setPwTarget(null)} onSubmit={pw=>run(()=>changePassword(pwTarget,pw))}/>}

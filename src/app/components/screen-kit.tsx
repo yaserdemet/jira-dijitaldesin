@@ -34,7 +34,7 @@ export type Props = {
   onArchive: (tasks: Task[]) => Promise<boolean>;
   onMessage: (t: Task, body: string, recipient: string | null, parent: string | null, kind: Message['kind']) => Promise<boolean>;
   onFiles: (t: Task, files: File[], kind: Attachment['kind']) => Promise<boolean>;
-  onDownload: (a: Attachment) => void; onRead: (ids: string[]) => Promise<boolean>;
+  onDownload: (a: Attachment) => void; onDeleteFile: (a: Attachment) => void; onPreview: (a: Attachment, show: (url: string) => void) => void; onRead: (ids: string[]) => Promise<boolean>;
   onGuide: (title: string, body: string) => Promise<boolean>;
   onClearLogs: () => Promise<boolean>;
   onDeleteTask: (t: Task) => Promise<boolean>;
