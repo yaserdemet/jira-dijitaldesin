@@ -1,14 +1,16 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Archive, ArrowLeft, Bell, BookOpen, Check, Compass, Download, FolderOpen, LoaderCircle, LogOut, Menu, Palette, Plus, Search, Settings, Trash2, Wrench } from 'lucide-react';
-import { type Task, assigneesOf, canAssignCategory, reportCsv } from '@/lib/domain';
-import { type Notice, type WorkflowState, categoryLabels, workflowState, workflowStates } from '@/lib/workflow';
+import { Archive, ArrowLeft, Bell, BookOpen, Check, Compass, Download, FolderOpen, LoaderCircle, LogOut, Menu, Palette, Pencil, Plus, Search, Settings, Trash2, Wrench } from 'lucide-react';
+import { type Task, assigneesOf, canAssignCategory, canEditGuide, reportCsv } from '@/lib/domain';
+import { type Guide, type GuideCategory, type Notice, type WorkflowState, categoryLabels, guideCategories, guideCategory, workflowState, workflowStates } from '@/lib/workflow';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
@@ -21,7 +23,7 @@ import { forgetTours, startTour, useFirstVisitTour } from './tour';
 
 export type { Props } from './screen-kit';
 
-const nav: [string, string][] = [['/', 'Ana sayfa'], ['/islerim', 'İşlerim'], ['/actiklarim', 'Açtıklarım'], ['/raporlar', 'Raporlar'], ['/ekip', 'Ekip']];
+const nav: [string, string][] = [['/', 'Ana sayfa'], ['/islerim', 'İşlerim'], ['/actiklarim', 'Açtıklarım'], ['/raporlar', 'Raporlar'], ['/ekip', 'Ekip'], ['/nasil-yapilir', 'Nasıl yapılır']];
 
 // Ana sayfadaki bölüm ikonları satırın üzerine gelince (veya klavyeyle odaklanınca) kendine özgü hareket eder.
 // motion-safe: hareketi azaltmayı seçen kullanıcılarda ikon yerinde kalır.
@@ -48,6 +50,10 @@ const subtitles: Record<string, string> = {
 export default function WorkflowScreen(p: Props) {
   const [route, setRoute] = useState('/'), [search, setSearch] = useState(''), [filter, setFilter] = useState('Tümü'), [layout, setLayout] = useState('board'), [priority, setPriority] = useState('Tümü'), [from, setFrom] = useState(''), [to, setTo] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [addingGuide, setAddingGuide] = useState(false);
+  const [editingGuide, setEditingGuide] = useState<string | null>(null);
+  // Sekme burada tutulur; bir rehberden listeye dönünce aynı sekme açık kalır.
+  const [guideTab, setGuideTab] = useState<GuideCategory | 'Tümü'>('Tümü');
   // Üst menüden tema değişince Ayarlar sayfası (açıksa) kayıtlı seçimi yeniden okusun.
   const [themeVersion, setThemeVersion] = useState(0);
   useThemeSync();
@@ -66,7 +72,7 @@ export default function WorkflowScreen(p: Props) {
     // Menü kapanıp ana sayfa çizildikten sonra başlat.
     setTimeout(() => startTour('ana', tourUser, firstName), 300);
   }
-  function go(path: string) { window.history.pushState(null, '', path); setRoute(new URL(path, window.location.origin).pathname); setSearch(''); setFilter('Tümü'); setPriority('Tümü'); setMenuOpen(false); window.scrollTo({ top: 0 }); }
+  function go(path: string) { window.history.pushState(null, '', path); setRoute(new URL(path, window.location.origin).pathname); setSearch(''); setFilter('Tümü'); setPriority('Tümü'); setMenuOpen(false); setEditingGuide(null); setAddingGuide(false); window.scrollTo({ top: 0 }); }
   useEffect(() => { const id = new URLSearchParams(location.search).get('yorum'); if (id) { const timer = setTimeout(() => { const el = document.getElementById('yorum-' + id); el?.classList.add('wf-highlight'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 150); return () => clearTimeout(timer); } }, [route, p.data.messages.length]);
   const taskPath = (t: Task) => '/talep/' + t.id;
   const notices = p.notices.filter(n => n.recipient_id === p.person.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -85,6 +91,7 @@ export default function WorkflowScreen(p: Props) {
   const inScope = (t: Task) => (!category || t.category === category) && (!mine || assigneesOf(t).includes(p.person.id)) && (!created || t.creator_id === p.person.id) && (reports || (archive ? !!t.archived_at : !t.archived_at));
   const tasks = p.data.tasks.filter(t => inScope(t) && (filter === 'Tümü' || workflowState(t) === filter) && (priority === 'Tümü' || t.priority === priority) && (`${t.title} ${t.brand} ${t.number}`.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))) && (!reports || ((!from || t.created_at.slice(0, 10) >= from) && (!to || t.created_at.slice(0, 10) <= to))));
   const titles: Record<string, string> = { '/islerim': 'İşlerim', '/actiklarim': 'Açtıklarım', '/arsiv': 'Arşiv', '/talepler': 'Tüm talepler', '/raporlar': 'Raporlar', '/ekip': 'Ekip', '/kayitlar': 'Denetim kayıtları', '/bildirimler': 'Bildirimler', '/nasil-yapilir': 'Nasıl yapılır', '/ayarlar': 'Ayarlar' };
+  const shownGuides = p.guides.filter(g => guideTab === 'Tümü' || guideCategory(g) === guideTab);
   const events = [...p.data.events, ...p.data.tasks.filter(t => !p.data.events.some(e => e.task_id === t.id && e.action === 'Talep oluşturuldu')).map(t => ({ id: 'created-' + t.id, task_id: t.id, actor_id: t.creator_id, action: 'Talep oluşturuldu', details: t.title, created_at: t.created_at }))].sort((a, b) => b.created_at.localeCompare(a.created_at));
   function saveCsv() { const url = URL.createObjectURL(new Blob([reportCsv(tasks, p.data.profiles)], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = 'akis-rapor.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 
@@ -110,25 +117,29 @@ export default function WorkflowScreen(p: Props) {
     </li>
   );
 
-  const navLinks = (vertical: boolean) => nav.map(([path, label]) => (
-    <a
-      key={path} href={path} aria-current={route === path ? 'page' : undefined}
-      onClick={e => { e.preventDefault(); go(path); }}
-      className={cn(
-        'text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-        vertical
-          ? cn('rounded-md px-3 py-2', route === path ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-muted')
-          : cn('flex h-full items-center border-b-2 px-1', route === path ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'),
-      )}
-    >
-      {label}
-    </a>
-  ));
+  const navLinks = (vertical: boolean) => nav.map(([path, label]) => {
+    // Tek bir rehber açıkken de “Nasıl yapılır” seçili görünsün.
+    const active = route === path || (path === '/nasil-yapilir' && route.startsWith('/rehber/'));
+    return (
+      <a
+        key={path} href={path} aria-current={active ? 'page' : undefined}
+        onClick={e => { e.preventDefault(); go(path); }}
+        className={cn(
+          'text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+          vertical
+            ? cn('rounded-md px-3 py-2', active ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-muted')
+            : cn('flex h-full items-center border-b-2 px-1', active ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'),
+        )}
+      >
+        {label}
+      </a>
+    );
+  });
 
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-[1360px] items-center gap-6 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-[1360px] items-center gap-6 px-4 sm:px-6 md:gap-4 lg:gap-6">
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" className="-ml-2 md:hidden" aria-label="Menüyü aç" data-tour="menu-mobil"><Menu /></Button>
@@ -141,7 +152,7 @@ export default function WorkflowScreen(p: Props) {
           <a href="/" onClick={e => { e.preventDefault(); go('/'); }} className="shrink-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 rounded">
             <img src="/logo.svg" alt="dijitaldesin" className="h-11 w-auto dark:invert" />
           </a>
-          <nav className="hidden h-full items-stretch gap-5 md:flex" aria-label="Ana menü" data-tour="menu">{navLinks(false)}</nav>
+          <nav className="hidden h-full items-stretch gap-3 md:flex lg:gap-5" aria-label="Ana menü" data-tour="menu">{navLinks(false)}</nav>
           <div className="ml-auto flex items-center gap-1">
             <ThemeToggle onToggle={() => setThemeVersion(v => v + 1)} />
             <Button variant="ghost" size="icon" aria-label="Ayarlar" data-tour="ayarlar" aria-current={settingsPage ? 'page' : undefined} className={cn(settingsPage && 'bg-accent text-accent-foreground')} onClick={() => go('/ayarlar')}>
@@ -215,9 +226,10 @@ export default function WorkflowScreen(p: Props) {
               <h1 className="text-3xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-4xl">{title}</h1>
               {subtitle && <p className="mt-2 max-w-[70ch] text-muted-foreground">{subtitle}</p>}
             </div>
-            {!selected && !guide && (listing || guides) && (
+            {!selected && !guide && listing && (
               <Button size="lg" onClick={() => p.onCreate(category ?? 'Teknik İşlemler')}><Plus /> Yeni talep</Button>
             )}
+            {guides && <Button size="lg" onClick={() => setAddingGuide(true)}><Plus /> Yeni döküman ekle</Button>}
           </div>
         )}
 
@@ -290,9 +302,22 @@ export default function WorkflowScreen(p: Props) {
         )}
 
         {guides && (
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-            <div className="grid content-start gap-3 sm:grid-cols-2">
-              {p.guides.map(g => (
+          <>
+            <Tabs value={guideTab} onValueChange={v => setGuideTab(v as GuideCategory | 'Tümü')} className="min-w-0 content-start gap-4">
+              <TabsList aria-label="Rehber bölümleri" className="max-w-full flex-wrap group-data-horizontal/tabs:h-auto">
+                {(['Tümü', ...guideCategories] as const).map(name => (
+                  <TabsTrigger
+                    key={name} value={name}
+                    // Seçili sekme ana renkle dolar; yalnızca renge bağlı kalmasın diye yazı da kalınlaşır.
+                    className="h-8 px-3 data-active:bg-primary data-active:font-semibold data-active:text-primary-foreground dark:data-active:bg-primary dark:data-active:text-primary-foreground"
+                  >
+                    {name}
+                    <span className="text-xs tabular-nums">{p.guides.filter(g => name === 'Tümü' || guideCategory(g) === name).length}</span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <TabsContent value={guideTab} className="grid flex-none content-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {shownGuides.map(g => (
                 <button
                   key={g.id} type="button" onClick={() => go('/rehber/' + g.id)}
                   className="rounded-xl border bg-card p-5 text-left transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -300,19 +325,38 @@ export default function WorkflowScreen(p: Props) {
                   <BookOpen className="size-5 text-primary" />
                   <h2 className="mt-3 text-lg font-semibold">{g.title}</h2>
                   <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{g.body}</p>
-                  <p className="mt-3 text-xs text-muted-foreground">{formatDate(g.created_at)}</p>
+                  <p className="mt-3 text-xs text-muted-foreground">{p.data.profiles.find(u => u.id === g.author_id)?.name ?? 'Bilinmeyen kullanıcı'}, {formatDate(g.created_at)}</p>
                 </button>
               ))}
-              {!p.guides.length && <div className="sm:col-span-2"><EmptyState>Henüz rehber yok. Bildiğin bir işi yanda adım adım yazarak ilkini ekle.</EmptyState></div>}
-            </div>
-            <GuideForm p={p} />
+              {!shownGuides.length && <div className="col-span-full"><EmptyState>{guideTab === 'Tümü' ? 'Henüz rehber yok.' : 'Bu bölümde henüz rehber yok.'} “Yeni döküman ekle” ile ilkini aç.</EmptyState></div>}
+              </TabsContent>
+            </Tabs>
+            <Dialog open={addingGuide} onOpenChange={setAddingGuide}>
+              {/* Dışarı yanlışlıkla tıklamak yazılan metni silmesin. */}
+              <DialogContent className="max-h-[92dvh] overflow-x-hidden overflow-y-auto p-5 sm:max-w-4xl" onInteractOutside={e => e.preventDefault()}>
+                <DialogTitle className="text-lg font-semibold">Yeni döküman ekle</DialogTitle>
+                <DialogDescription>Bölümü seç, başlığını ve açıklamasını yaz.</DialogDescription>
+                <GuideForm p={p} inDialog onClose={() => setAddingGuide(false)} />
+              </DialogContent>
+            </Dialog>
+          </>
+        )}
+
+        {guide && editingGuide === guide.id && (
+          <div className="max-w-3xl">
+            <GuideForm key={guide.id} p={p} guide={guide} onClose={() => setEditingGuide(null)} />
           </div>
         )}
 
-        {guide && (
+        {guide && editingGuide !== guide.id && (
           <article className="max-w-3xl rounded-xl border bg-card p-6">
-            <Button variant="ghost" size="sm" className="-ml-2 mb-4 text-muted-foreground" onClick={() => go('/nasil-yapilir')}><ArrowLeft /> Tüm rehberler</Button>
-            <p className="max-w-[70ch] leading-relaxed whitespace-pre-wrap">{guide.body}</p>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => go('/nasil-yapilir')}><ArrowLeft /> Tüm rehberler</Button>
+              {canEditGuide(guide.author_id, p.person) && (
+                <Button variant="outline" size="sm" onClick={() => setEditingGuide(guide.id)}><Pencil /> Düzenle</Button>
+              )}
+            </div>
+            <p className="max-w-[70ch] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{guide.body}</p>
             <p className="mt-6 text-sm text-muted-foreground">{p.data.profiles.find(u => u.id === guide.author_id)?.name}, {formatDate(guide.created_at)}</p>
           </article>
         )}
@@ -534,17 +578,33 @@ function Team({ p, go }: { p: Props; go: (path: string) => void }) {
   );
 }
 
-function GuideForm({ p }: { p: Props }) {
-  const [title, setTitle] = useState(''), [body, setBody] = useState('');
+// guide verilirse düzenleme, verilmezse yeni rehber formudur.
+function GuideForm({ p, guide, inDialog, onClose }: { p: Props; guide?: Guide; inDialog?: boolean; onClose: () => void }) {
+  // Form açıldığı andaki sürüm saklanır; başkasının sonradan yaptığı değişikliğin üzerine yazılmaz.
+  const [original] = useState(guide);
+  const [title, setTitle] = useState(guide?.title ?? ''), [body, setBody] = useState(guide?.body ?? '');
+  const [category, setCategory] = useState<GuideCategory | ''>(guide ? guideCategory(guide) : '');
+  async function publish(e: React.FormEvent) {
+    e.preventDefault();
+    if (!category) return;
+    if (await p.onGuide(title, body, category, original)) onClose();
+  }
   return (
-    <form
-      className="grid content-start gap-4 rounded-xl border bg-card p-5"
-      onSubmit={async e => { e.preventDefault(); if (await p.onGuide(title, body)) { setTitle(''); setBody(''); } }}
-    >
-      <h2 className="text-lg font-semibold">Bir rehber yaz</h2>
+    <form className={cn('grid min-w-0 content-start gap-4', !inDialog && 'rounded-xl border bg-card p-5')} onSubmit={publish}>
+      {!inDialog && <h2 className="text-lg font-semibold">Rehberi düzenle</h2>}
+      <div className="grid gap-2">
+        <Label htmlFor="guide-category">Bölüm</Label>
+        <Select required value={category} onValueChange={v => setCategory(v as GuideCategory)}>
+          <SelectTrigger id="guide-category" className="w-full"><SelectValue placeholder="Bölüm seç" /></SelectTrigger>
+          <SelectContent>{guideCategories.map(name => <SelectItem key={name} value={name}>{name}</SelectItem>)}</SelectContent>
+        </Select>
+      </div>
       <div className="grid gap-2"><Label htmlFor="guide-title">Başlık</Label><Input id="guide-title" required minLength={3} maxLength={180} value={title} onChange={e => setTitle(e.target.value)} placeholder="Örn. Meta pikseli nasıl kontrol edilir" /></div>
-      <div className="grid gap-2"><Label htmlFor="guide-body">Adımlar</Label><Textarea id="guide-body" required minLength={10} maxLength={20000} rows={8} placeholder={'1. İlk adım\n2. İkinci adım'} value={body} onChange={e => setBody(e.target.value)} /></div>
-      <Button type="submit" disabled={p.busy}>Rehberi yayımla</Button>
+      <div className="grid gap-2"><Label htmlFor="guide-body">Açıklamalar</Label><Textarea id="guide-body" required minLength={10} maxLength={20000} rows={14} className="min-h-[40dvh]" placeholder="Konuyu anlat; gerekiyorsa kodu buraya yapıştır." value={body} onChange={e => setBody(e.target.value)} /></div>
+      {/* Pencere sayfadaki hata kutusunu örttüğü için hata burada da gösterilir. */}
+      {inDialog && p.error && <p role="alert" className="text-sm text-destructive">{p.error}</p>}
+      <Button type="submit" disabled={p.busy}>{guide ? 'Değişiklikleri kaydet' : 'Yayımla'}</Button>
+      <Button type="button" variant="ghost" onClick={onClose}>Vazgeç</Button>
     </form>
   );
 }

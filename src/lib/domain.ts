@@ -27,6 +27,7 @@ export function assigneeNames(t:Pick<Task,'assignee_ids'|'assignee_id'>,profiles
 }
 export function canEdit(t:Task,p:Profile){return p.role==='super_admin'||t.creator_id===p.id||assigneesOf(t).includes(p.id)}
 // Talep sahibi veya süper admin: revize isteme ve iptal etme.
+export function canEditGuide(authorId:string,p:Profile){return p.role==='super_admin'||authorId===p.id}
 export function canManage(t:Task,p:Profile){return p.role==='super_admin'||t.creator_id===p.id}
 export function validateFile(file:Pick<File,'size'|'type'|'name'>){
   if(file.size===0)throw new Error('Boş dosya yüklenemez.');

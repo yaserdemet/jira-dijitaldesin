@@ -42,6 +42,7 @@ Makinede RAM az: `next.config.ts` içindeki `experimental.cpus: 1` ayarını kal
 - Denetim kayıtlarını yalnızca süper admin silebilir (`clear_audit_logs`, 009); silme işlemi tek bir kayıtla iz bırakır.
 - Çalışan kalıcı silme (`delete_employee`, 007): giriş hesabı ve kişisel bilgiler silinir, profil satırı "Silinmiş kullanıcı" olarak kalır ki geçmiş bozulmasın; açık işlerden sorumluluk düşer. Süper admin ve kişinin kendisi silinemez. Silinenler (`deleted_at`) ekip listesinde görünmez.
 - Bölümde işaretli sorumlu yoksa herkes atanabilir; varsa yalnızca işaretli sorumlular.
+- Rehberi (Nasıl yapılır) yalnızca yazan kişi veya süper admin düzenler (013). Her rehberin bir bölümü vardır: Ticimax, İkas, Meta, Diğer (014).
 - Teslim tarihi yok (bilinçli olarak kaldırıldı).
 - Yetki kuralları **hem** istemcide (kullanıcıya erken hata) **hem** veritabanında (asıl güvence: RLS + tetikleyiciler) uygulanır. Yalnızca istemcide kontrol yeterli değildir.
 

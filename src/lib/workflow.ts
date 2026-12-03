@@ -22,7 +22,18 @@ export function workflowPatch(state: WorkflowState, progress: number, problem: s
   return {status:state==='Bekliyor'?'Atandı':state==='Yapılıyor'?'İşlemde':state==='Sorun Var'?'Bilgi Bekliyor':'Tamamlandı',progress:state==='Tamamlandı'?100:state==='Bekliyor'?0:state==='Yapılıyor'?Math.max(5,Math.min(95,progress)):progress,issue_description:state==='Sorun Var'?problem.trim():''};
 }
 export type Notice={id:string;recipient_id:string;task_id:string;message_id:string|null;body:string;created_at:string;read_at:string|null};
-export type Guide={id:string;title:string;body:string;author_id:string;created_at:string};
+export const guideCategories=['Ticimax','İkas','Meta','Diğer'] as const;
+export type GuideCategory=typeof guideCategories[number];
+// Bölümü olmayan eski kayıtlar için 014'teki taşıma kuralının aynısı.
+export function guideCategory(guide:{title:string;category?:GuideCategory}):GuideCategory{
+ if(guide.category)return guide.category;
+ const title=guide.title.replace(/İ/g,'i').toLowerCase();
+ if(title.includes('ticimax'))return 'Ticimax';
+ if(/(^|\s)ikas/.test(title))return 'İkas';
+ return /^\s*sıcak kitle/.test(title)?'Meta':'Diğer';
+}
+// updated_at (013) ve category (014) eski kayıtlarda bulunmayabilir.
+export type Guide={id:string;title:string;body:string;author_id:string;created_at:string;updated_at?:string;category?:GuideCategory};
 
 export type DayGroup<T> = {key: string; label: string; tasks: T[]};
 

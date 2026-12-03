@@ -332,5 +332,42 @@ test('PostgreSQL yetki politikaları ve revize işlemi',async t=>{
   await db.query('select public.delete_attachment($1)',[other]);
   await assert.rejects(db.query('select public.delete_attachment($1)',[other]),/bulunamadı/);
  });
+ await db.exec('reset role');
+ const migration013=await readFile(new URL('../supabase/migrations/013_edit_guides.sql',import.meta.url),'utf8');
+ await db.exec(migration013);
+ await db.exec(migration013); // tekrar çalıştırılabilir
+ await t.test('rehberi yalnızca yazan kişi veya süper admin düzenler',async()=>{
+  await login(2);
+  const id=(await db.query<{id:string}>(`insert into public.guides(title,body,author_id) values('Düzenlenecek','İlk açıklama metni.',$1) returning id`,[ids[2]])).rows[0].id;
+  const rename=(title:string)=>db.query('update public.guides set title=$1 where id=$2 returning id',[title,id]);
+  assert.equal((await rename('Yazarın düzeltmesi')).rows.length,1);
+  await assert.rejects(db.query('update public.guides set author_id=$1 where id=$2',[ids[3],id]),/permission denied/);
+  await login(3);
+  assert.equal((await rename('Yetkisiz değişiklik')).rows.length,0);
+  await login(0);
+  assert.equal((await rename('Admin düzeltmesi')).rows.length,1);
+  await db.exec('reset role');
+  assert.equal((await db.query(`select 1 from public.audit_logs where action='Rehber düzenlendi' and entity_id=$1`,[id])).rows.length,2);
+ });
+ await db.exec('reset role');
+ for(const title of ['TİCİMAX xml çekme','ikas kargo ayarı','sıcak kitle için tüyolar','genel not'])
+  await db.query(`insert into public.guides(title,body,author_id) values($1,'Taşınacak rehber metni.',$2)`,[title,ids[2]]);
+ const migration014=await readFile(new URL('../supabase/migrations/014_guide_categories.sql',import.meta.url),'utf8');
+ await db.exec(migration014);
+ await t.test('mevcut rehberler bölümlere taşınır; geçersiz bölüm reddedilir ve seçim korunur',async()=>{
+  const category=async(title:string)=>(await db.query<{category:string}>('select category from public.guides where title=$1',[title])).rows[0].category;
+  assert.equal(await category('TİCİMAX xml çekme'),'Ticimax');
+  assert.equal(await category('ikas kargo ayarı'),'İkas');
+  assert.equal(await category('sıcak kitle için tüyolar'),'Meta');
+  assert.equal(await category('genel not'),'Diğer');
+  await login(2);
+  await db.query(`update public.guides set category='Meta' where title='genel not'`);
+  await assert.rejects(db.query(`update public.guides set category='Başka' where title='genel not'`),/guides_category_check/);
+  await login(3);
+  assert.equal((await db.query(`update public.guides set category='İkas' where title='genel not' returning id`)).rows.length,0);
+  await db.exec('reset role');
+  await db.exec(migration014); // tekrar çalıştırmak elle seçilen bölümü ezmez
+  assert.equal(await category('genel not'),'Meta');
+ });
  }finally{await db.close()}
 });
