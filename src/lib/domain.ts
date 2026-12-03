@@ -35,6 +35,11 @@ export function validateFile(file:Pick<File,'size'|'type'|'name'>){
   if(!['application/pdf','image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('Yalnızca PDF, PNG, JPG ve WebP yüklenebilir.');
   if(!/\.(pdf|png|jpe?g|webp)$/i.test(file.name))throw new Error('Dosya uzantısı desteklenmiyor.');
 }
+export const maxGuideImages=10;
+export function validateImage(file:Pick<File,'size'|'type'|'name'>){
+  if(file.type==='application/pdf')throw new Error('Rehbere yalnızca PNG, JPG ve WebP görsel eklenebilir.');
+  validateFile(file);
+}
 export function csvCell(value:unknown){let s=String(value??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
 export function reportCsv(tasks:Task[],profiles:Profile[]){return '\uFEFF'+[['İş No','Başlık','Bölüm','Müşteri','Durum','Öncelik','İlerleme (%)','Sorumlu','Revize'],...tasks.map(t=>[t.number,t.title,t.category,t.brand,stateLabel(t),t.priority,taskProgress(t),assigneeNames(t,profiles).join(', ')||'Atanmadı',t.revision_count])].map(r=>r.map(csvCell).join(';')).join('\r\n')}
 

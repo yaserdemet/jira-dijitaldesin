@@ -369,5 +369,34 @@ test('PostgreSQL yetki politikaları ve revize işlemi',async t=>{
   await db.exec(migration014); // tekrar çalıştırmak elle seçilen bölümü ezmez
   assert.equal(await category('genel not'),'Meta');
  });
+ await db.exec('reset role');
+ const migration015=await readFile(new URL('../supabase/migrations/015_guide_images.sql',import.meta.url),'utf8');
+ await db.exec(migration015);
+ await db.exec(migration015); // tekrar çalıştırılabilir
+ await t.test('rehber görseli yalnızca kendi yüklemesinden eklenir; kullanılan dosya silinemez',async()=>{
+  await login(2);
+  const id=(await db.query<{id:string}>(`insert into public.guides(title,body,author_id) values('Görselli rehber','Görsel ekli açıklama.',$1) returning id`,[ids[2]])).rows[0].id;
+  const path=`${ids[2]}/${id}/a.png`;
+  const upload=(name:string)=>db.query(`insert into storage.objects(bucket_id,name) values('guide-images',$1)`,[name]);
+  const save=(images:unknown)=>db.query('update public.guides set images=$1::jsonb where id=$2 returning id',[JSON.stringify(images),id]);
+  const remove=async()=>(await db.query('delete from storage.objects where name=$1 returning name',[path])).rows.length;
+  await assert.rejects(save([{path,name:'a.png'}]),/Görsel bulunamadı/);
+  await assert.rejects(upload(`${ids[0]}/${id}/b.png`),/row-level security/);
+  await assert.rejects(upload(`${ids[2]}/${id}/b.pdf`),/row-level security/);
+  await upload(path);
+  assert.equal((await save([{path,name:'a.png'}])).rows.length,1);
+  await assert.rejects(save(Array(11).fill({path,name:'a.png'})),/guides_images_check/);
+  assert.equal(await remove(),0);
+  await login(3);
+  assert.equal((await save([])).rows.length,0);
+  await assert.rejects(db.query(`insert into public.guides(title,body,images,author_id) values('Çalıntı görsel','Başkasının dosyası.',$1::jsonb,$2)`,[JSON.stringify([{path,name:'a.png'}]),ids[3]]),/Görsel bulunamadı/);
+  await login(0); // süper admin mevcut görseli koruyarak düzenler, sonra kaldırır
+  assert.equal((await save([{path,name:'a.png'}])).rows.length,1);
+  await save([]);
+  await login(3);
+  assert.equal(await remove(),0);
+  await login(2);
+  assert.equal(await remove(),1);
+ });
  }finally{await db.close()}
 });

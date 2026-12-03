@@ -32,8 +32,9 @@ export function guideCategory(guide:{title:string;category?:GuideCategory}):Guid
  if(/(^|\s)ikas/.test(title))return 'İkas';
  return /^\s*sıcak kitle/.test(title)?'Meta':'Diğer';
 }
-// updated_at (013) ve category (014) eski kayıtlarda bulunmayabilir.
-export type Guide={id:string;title:string;body:string;author_id:string;created_at:string;updated_at?:string;category?:GuideCategory};
+export type GuideImage={path:string;name:string;size:number;mime:string};
+// updated_at (013), category (014) ve images (015) eski kayıtlarda bulunmayabilir.
+export type Guide={id:string;title:string;body:string;author_id:string;created_at:string;updated_at?:string;category?:GuideCategory;images?:GuideImage[]};
 
 export type DayGroup<T> = {key: string; label: string; tasks: T[]};
 

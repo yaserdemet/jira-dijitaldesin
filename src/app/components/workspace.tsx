@@ -1,12 +1,12 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {canEditGuide, Attachment, Audit, Category, Data, Message, Profile, Task, TaskInput, assignableProfiles, assigneeNames, assigneesOf, canEdit, canManage, categories, taskSchema, validateFile } from '@/lib/domain';
+import {canEditGuide,maxGuideImages,validateImage, Attachment, Audit, Category, Data, Message, Profile, Task, TaskInput, assignableProfiles, assigneeNames, assigneesOf, canEdit, canManage, categories, taskSchema, validateFile } from '@/lib/domain';
 import { supabase, demoAllowed } from '@/lib/client';
 import { getDemoFile, putDemoFile, readDemo, saveDemo } from '@/lib/demo';
 import { AddUserDialog, CreateDialog, Login, PasswordDialog, maxRequestFiles } from './forms';
 import WorkflowScreen from './workflow-screen';
 import { PageLoader } from './screen-kit';
-import {Guide,GuideCategory,Notice,guideCategories,canRequestRevision,taskProgress,workflowState} from '@/lib/workflow';
+import {Guide,GuideCategory,GuideImage,Notice,guideCategories,canRequestRevision,taskProgress,workflowState} from '@/lib/workflow';
 import type { Session } from '@supabase/supabase-js';
 const empty:Data={profiles:[],tasks:[],messages:[],attachments:[],logs:[],events:[]};
 // 008_realtime.sql ile Realtime'a açılan tablolar; biri değişince ekran yenilenir.
@@ -299,30 +299,75 @@ export default function Workspace(){
   if(title.trim().length<3||body.trim().length<10)throw new Error('Başlığı ve açıklamaları doldurun.');
   return {title:title.trim(),body:body.trim(),category};
  }
- async function editGuide(guide:Guide,title:string,body:string,category:GuideCategory){
+ async function uploadGuideImages(guideId:string,files:File[]){
+  const added:GuideImage[]=[];
+  try{
+   for(const file of files){
+    const id=uid();const path=`${person!.id}/${guideId}/${id}.${file.name.split('.').pop()!.toLowerCase()}`;
+    if(demo)await putDemoFile(id,file);
+    else{
+     const {error}=await supabase!.storage.from('guide-images').upload(path,file,{contentType:file.type,upsert:false});
+     if(error)throw new Error('Görsel yüklenemedi. Veritabanı güncellemesi (015) uygulanmamış olabilir. '+error.message);
+    }
+    added.push({path,name:file.name,size:file.size,mime:file.type});
+   }
+  }catch(e){await removeGuideImages(added);throw e}
+  return added;
+ }
+ async function removeGuideImages(images:GuideImage[]){
+  if(demo||!images.length)return;
+  const {error}=await supabase!.storage.from('guide-images').remove(images.map(image=>image.path));
+  if(error)throw error;
+ }
+ async function guideImageUrl(image:GuideImage){
+  if(demo)return URL.createObjectURL(await getDemoFile(image.path.split('/').pop()!.split('.')[0]));
+  const {data,error}=await supabase!.storage.from('guide-images').createSignedUrl(image.path,300);
+  if(error)throw error;
+  return data.signedUrl;
+ }
+ function checkGuideImages(images:{kept:GuideImage[];files:File[]}){
+  if(images.kept.length+images.files.length>maxGuideImages)throw new Error('Bir rehbere en fazla 10 görsel ekleyebilirsiniz.');
+  images.files.forEach(validateImage);
+ }
+ async function editGuide(guide:Guide,title:string,body:string,category:GuideCategory,images:{kept:GuideImage[];files:File[]}){
   if(!canEditGuide(guide.author_id,person!))throw new Error('Rehberi yalnızca yazan kişi veya süper admin düzenleyebilir.');
-  const patch=cleanGuide(title,body,category);
+  const content=cleanGuide(title,body,category);
+  checkGuideImages(images);
+  const dropped=(guide.images??[]).filter(image=>!images.kept.some(k=>k.path===image.path));
+  const changed=dropped.length>0||images.files.length>0;
   if(demo){
+   const patch={...content,images:[...images.kept,...await uploadGuideImages(guide.id,images.files)]};
    const next=guides.map(g=>g.id===guide.id?{...g,...patch,updated_at:new Date().toISOString()}:g);
    setGuides(next);localStorage.setItem('akis-demo-guides',JSON.stringify(next));
    commit({...demoData.current,logs:[log('Rehber düzenlendi',guide.id,patch.title),...demoData.current.logs]});
   }else{
    if(!guide.updated_at)throw new Error('Rehberler henüz düzenlenemiyor: veritabanı güncellemeleri (013 ve 014) uygulanmalı. Yöneticinize haber verin.');
+   const added=await uploadGuideImages(guide.id,images.files);
+   // Görsel değişmediyse sütun gönderilmez.
+   const patch={...content,...(changed?{images:[...images.kept,...added]}:{})};
    const {data:rows,error}=await supabase!.from('guides').update(patch).eq('id',guide.id).eq('updated_at',guide.updated_at).select('id');
+   if(error||!rows.length)await removeGuideImages(added);
    if(error?.code==='PGRST204')throw new Error('Rehber kaydedilemedi: veritabanı güncellemeleri (013 ve 014) uygulanmalı. Yöneticinize haber verin.');
    if(error)throw error;
-   if(!rows.length)throw new Error('Rehber siz düzenlerken değişti ya da yetkiniz yok. Metninizi kopyalayıp sayfayı yenileyin ve tekrar deneyin.');
+   if(!rows?.length)throw new Error('Rehber siz düzenlerken değişti ya da yetkiniz yok. Metninizi kopyalayıp sayfayı yenileyin ve tekrar deneyin.');
+   // Dosyalar ancak rehber kaydedildikten sonra silinir.
+   await removeGuideImages(dropped);
    await load();
   }
   notify('Rehber güncellendi.');
  }
- async function addGuide(title:string,body:string,category:GuideCategory){
-  const guide={id:uid(),...cleanGuide(title,body,category),author_id:person!.id,created_at:new Date().toISOString()};
+ async function addGuide(title:string,body:string,category:GuideCategory,images:{kept:GuideImage[];files:File[]}){
+  const content=cleanGuide(title,body,category);
+  checkGuideImages(images);
+  const id=uid();
+  const added=await uploadGuideImages(id,images.files);
+  const guide={id,...content,...(added.length?{images:added}:{}),author_id:person!.id,created_at:new Date().toISOString()};
   if(demo){
    const next=[guide,...guides];setGuides(next);localStorage.setItem('akis-demo-guides',JSON.stringify(next));
    commit({...demoData.current,logs:[log('Rehber yayımlandı',guide.id,guide.title),...demoData.current.logs]});
   }else{
    const {error}=await supabase!.from('guides').insert(guide);
+   if(error)await removeGuideImages(added);
    if(error?.code==='PGRST204')throw new Error('Rehber kaydedilemedi: veritabanı güncellemeleri (013 ve 014) uygulanmalı. Yöneticinize haber verin.');
    if(error)throw error;
    await load();
@@ -347,7 +392,7 @@ export default function Workspace(){
  if(!person)return <Login busy={busy} configured={!!supabase} allowDemo={demoAllowed} onDemo={startDemo} error={error} run={run} session={session} onLogout={()=>run(async()=>{await supabase?.auth.signOut();setSession(null);setError('')})}/>;
  const clearError=()=>setError('');
  return <>
-  <WorkflowScreen data={data} person={person} demo={demo} busy={busy} notices={notices} guides={guides} error={creating||addingUser||pwTarget?'':error} toast={toast} onUser={p=>{setPerson(p);navigate('/')}} onLogout={()=>run(async()=>{if(!demo)await supabase!.auth.signOut();setDemo(false);setPerson(null);setData(empty)})} onCreate={c=>navigate('/yeni?kategori='+encodeURIComponent(c))} onUpdate={(t,patch,note)=>run(()=>updateTask(t,patch,note))} onArchive={ts=>run(()=>archiveTasks(ts))} onMessage={(t,body,recipient,parent,kind)=>run(()=>addMessage(t,body,kind,recipient,parent))} onFiles={(t,files,kind)=>run(async()=>{files.forEach(validateFile);for(const f of files)await upload(t.id,f,kind);await load();notify('Dosyalar eklendi.')})} onDownload={a=>run(()=>openFile(a))} onDeleteFile={a=>run(()=>deleteFile(a))} onPreview={(a,show)=>run(async()=>show(await fileUrl(a)))} onRead={ids=>run(()=>markRead(ids))} onGuide={(title,body,category,existing)=>run(()=>existing?editGuide(existing,title,body,category):addGuide(title,body,category))} onClearLogs={()=>run(clearLogs)} onDeleteTask={t=>run(()=>deleteTask(t))} onResponsibilities={(id,technical,design)=>run(()=>adminAction({action:"responsibilities",id,technical,design}))} onAddUser={()=>setAddingUser(true)} onPassword={setPwTarget} onActive={p=>run(()=>adminAction({action:'active',id:p.id,active:!p.active}))} onDelete={p=>run(()=>adminAction({action:'delete',id:p.id}))}/>
+  <WorkflowScreen data={data} person={person} demo={demo} busy={busy} notices={notices} guides={guides} error={creating||addingUser||pwTarget?'':error} toast={toast} onUser={p=>{setPerson(p);navigate('/')}} onLogout={()=>run(async()=>{if(!demo)await supabase!.auth.signOut();setDemo(false);setPerson(null);setData(empty)})} onCreate={c=>navigate('/yeni?kategori='+encodeURIComponent(c))} onUpdate={(t,patch,note)=>run(()=>updateTask(t,patch,note))} onArchive={ts=>run(()=>archiveTasks(ts))} onMessage={(t,body,recipient,parent,kind)=>run(()=>addMessage(t,body,kind,recipient,parent))} onFiles={(t,files,kind)=>run(async()=>{files.forEach(validateFile);for(const f of files)await upload(t.id,f,kind);await load();notify('Dosyalar eklendi.')})} onDownload={a=>run(()=>openFile(a))} onDeleteFile={a=>run(()=>deleteFile(a))} onPreview={(a,show)=>run(async()=>show(await fileUrl(a)))} onRead={ids=>run(()=>markRead(ids))} onGuide={(title,body,category,images,existing)=>run(()=>existing?editGuide(existing,title,body,category,images):addGuide(title,body,category,images))} onGuideImageUrl={guideImageUrl} onClearLogs={()=>run(clearLogs)} onDeleteTask={t=>run(()=>deleteTask(t))} onResponsibilities={(id,technical,design)=>run(()=>adminAction({action:"responsibilities",id,technical,design}))} onAddUser={()=>setAddingUser(true)} onPassword={setPwTarget} onActive={p=>run(()=>adminAction({action:'active',id:p.id,active:!p.active}))} onDelete={p=>run(()=>adminAction({action:'delete',id:p.id}))}/>
   {creating&&<CreateDialog key={createCategory} tourUser={demo?'demo':person.id} profiles={data.profiles} category={createCategory} onCategory={c=>{history.replaceState(null,'','/yeni?kategori='+encodeURIComponent(c));setCreateCategory(c)}} busy={busy} error={error} onClearError={clearError} onClose={()=>{setCreating(false);navigate('/')}} onSubmit={(input,files)=>run(()=>createTask(input,files))}/>}
   {addingUser&&<AddUserDialog busy={busy} demo={demo} error={error} onClearError={clearError} onClose={()=>setAddingUser(false)} onSubmit={b=>run(()=>adminAction(b))}/>}
   {pwTarget&&<PasswordDialog busy={busy} target={pwTarget} self={pwTarget.id===person.id} error={error} onClearError={clearError} onClose={()=>setPwTarget(null)} onSubmit={pw=>run(()=>changePassword(pwTarget,pw))}/>}

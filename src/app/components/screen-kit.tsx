@@ -2,7 +2,7 @@
 // Ekranların ortak görsel parçaları. İş kuralı içermez; yalnızca veriyi gösterir.
 import { useState, type ReactNode } from 'react';
 import { type Attachment, type Category, type Data, type Message, type Profile, type Task, maxAssignees } from '@/lib/domain';
-import { type Guide, type GuideCategory, type Notice, type WorkflowState, priorityClass, stateLabel, taskProgress, workflowState } from '@/lib/workflow';
+import { type Guide, type GuideCategory, type GuideImage, type Notice, type WorkflowState, priorityClass, stateLabel, taskProgress, workflowState } from '@/lib/workflow';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -35,7 +35,8 @@ export type Props = {
   onMessage: (t: Task, body: string, recipient: string | null, parent: string | null, kind: Message['kind']) => Promise<boolean>;
   onFiles: (t: Task, files: File[], kind: Attachment['kind']) => Promise<boolean>;
   onDownload: (a: Attachment) => void; onDeleteFile: (a: Attachment) => void; onPreview: (a: Attachment, show: (url: string) => void) => void; onRead: (ids: string[]) => Promise<boolean>;
-  onGuide: (title: string, body: string, category: GuideCategory, existing?: Guide) => Promise<boolean>;
+  onGuide: (title: string, body: string, category: GuideCategory, images: { kept: GuideImage[]; files: File[] }, existing?: Guide) => Promise<boolean>;
+  onGuideImageUrl: (image: GuideImage) => Promise<string>;
   onClearLogs: () => Promise<boolean>;
   onDeleteTask: (t: Task) => Promise<boolean>;
   onResponsibilities: (id: string, technical: boolean, design: boolean) => Promise<boolean>;

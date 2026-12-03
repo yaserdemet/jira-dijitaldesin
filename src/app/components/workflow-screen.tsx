@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { GuideGallery, GuideImagePicker } from './guide-images';
 import { Board, StateRail, TaskList } from './board';
 import { Avatar, ConfirmAction, EmptyState, Panel, type Props, formatDate, paths } from './screen-kit';
 import { useAvatar } from './avatar-store';
@@ -357,6 +358,7 @@ export default function WorkflowScreen(p: Props) {
               )}
             </div>
             <p className="max-w-[70ch] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{guide.body}</p>
+            <GuideGallery images={guide.images} loadUrl={p.onGuideImageUrl} />
             <p className="mt-6 text-sm text-muted-foreground">{p.data.profiles.find(u => u.id === guide.author_id)?.name}, {formatDate(guide.created_at)}</p>
           </article>
         )}
@@ -584,10 +586,11 @@ function GuideForm({ p, guide, inDialog, onClose }: { p: Props; guide?: Guide; i
   const [original] = useState(guide);
   const [title, setTitle] = useState(guide?.title ?? ''), [body, setBody] = useState(guide?.body ?? '');
   const [category, setCategory] = useState<GuideCategory | ''>(guide ? guideCategory(guide) : '');
+  const [kept, setKept] = useState(guide?.images ?? []), [files, setFiles] = useState<File[]>([]);
   async function publish(e: React.FormEvent) {
     e.preventDefault();
     if (!category) return;
-    if (await p.onGuide(title, body, category, original)) onClose();
+    if (await p.onGuide(title, body, category, { kept, files }, original)) onClose();
   }
   return (
     <form className={cn('grid min-w-0 content-start gap-4', !inDialog && 'rounded-xl border bg-card p-5')} onSubmit={publish}>
@@ -600,7 +603,8 @@ function GuideForm({ p, guide, inDialog, onClose }: { p: Props; guide?: Guide; i
         </Select>
       </div>
       <div className="grid gap-2"><Label htmlFor="guide-title">Başlık</Label><Input id="guide-title" required minLength={3} maxLength={180} value={title} onChange={e => setTitle(e.target.value)} placeholder="Örn. Meta pikseli nasıl kontrol edilir" /></div>
-      <div className="grid gap-2"><Label htmlFor="guide-body">Açıklamalar</Label><Textarea id="guide-body" required minLength={10} maxLength={20000} rows={14} className="min-h-[40dvh]" placeholder="Konuyu anlat; gerekiyorsa kodu buraya yapıştır." value={body} onChange={e => setBody(e.target.value)} /></div>
+      <div className="grid gap-2"><Label htmlFor="guide-body">Açıklamalar</Label><Textarea id="guide-body" required minLength={10} maxLength={20000} rows={14} className="min-h-[32dvh]" placeholder="Konuyu anlat; gerekiyorsa kodu buraya yapıştır." value={body} onChange={e => setBody(e.target.value)} /></div>
+      <GuideImagePicker kept={kept} files={files} disabled={p.busy} onKept={setKept} onFiles={setFiles} />
       {/* Pencere sayfadaki hata kutusunu örttüğü için hata burada da gösterilir. */}
       {inDialog && p.error && <p role="alert" className="text-sm text-destructive">{p.error}</p>}
       <Button type="submit" disabled={p.busy}>{guide ? 'Değişiklikleri kaydet' : 'Yayımla'}</Button>
