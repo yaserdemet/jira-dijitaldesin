@@ -398,5 +398,72 @@ test('PostgreSQL yetki politikaları ve revize işlemi',async t=>{
   await login(2);
   assert.equal(await remove(),1);
  });
+ await db.exec('reset role');
+ // Supabase yeni tablolara varsayılan yetki verir; geçişin bunu geri aldığını da sınamak için taklit edilir.
+ await db.exec('alter default privileges in schema public grant all on tables to authenticated');
+ const migration016=await readFile(new URL('../supabase/migrations/016_platform_accounts.sql',import.meta.url),'utf8');
+ await db.exec(migration016);
+ await db.exec(migration016); // tekrar çalıştırılabilir
+ await t.test('platform bilgilerini yalnızca süper admin görür ve yönetir; şifre denetim kaydına yazılmaz',async()=>{
+  const insert="insert into public.platform_accounts(url,username,password) values($1,'ajans','cok-gizli-sifre') returning id";
+  await login(0);
+  const id=(await db.query<{id:string}>(insert,['https://panel.example.test'])).rows[0].id;
+  await assert.rejects(db.query(insert,['javascript:alert(1)']),/check constraint/);
+  await login(3); // aktif çalışan
+  assert.equal((await db.query('select * from public.platform_accounts')).rows.length,0);
+  await assert.rejects(db.query(insert,['https://baska.example.test']),/row-level security/);
+  assert.equal((await db.query("update public.platform_accounts set password='degisti' where id=$1 returning id",[id])).rows.length,0);
+  assert.equal((await db.query('delete from public.platform_accounts where id=$1 returning id',[id])).rows.length,0);
+  await db.exec('reset role;set role anon');
+  await assert.rejects(db.query('select * from public.platform_accounts'),/permission denied/);
+  await login(0);
+  assert.equal((await db.query('select * from public.platform_accounts')).rows.length,1);
+  assert.equal((await db.query("update public.platform_accounts set password='yeni-gizli-sifre' where id=$1 returning id",[id])).rows.length,1);
+  assert.equal((await db.query('delete from public.platform_accounts where id=$1 returning id',[id])).rows.length,1);
+  await db.exec('reset role');
+  const logs=(await db.query<{action:string;details:string}>('select action,details from public.audit_logs where entity_id=$1 order by created_at',[id])).rows;
+  assert.deepEqual(logs.map(l=>l.action),['Platform bilgisi eklendi','Platform bilgisi düzenlendi','Platform bilgisi silindi']);
+  assert.ok(logs.every(l=>!l.details.includes('gizli')));
+ });
+ await db.exec('reset role');
+ await db.query("insert into public.platform_accounts(url,username,password) values('https://eski.example.test','ajans','eski-sifre')");
+ const migration017=await readFile(new URL('../supabase/migrations/017_platform_brands.sql',import.meta.url),'utf8');
+ await db.exec(migration017);
+ await db.exec(migration017); // tekrar çalıştırılabilir
+ await t.test('platform kaydında marka ve platform adı zorunludur; eski kayıt korunur',async()=>{
+  await db.exec('reset role');
+  const old=(await db.query<{brand:string;platform:string}>("select brand,platform from public.platform_accounts where url='https://eski.example.test'")).rows[0];
+  assert.deepEqual(old,{brand:'Markasız',platform:'Adsız platform'});
+  const insert="insert into public.platform_accounts(brand,platform,url,username,password) values($1,$2,'https://example.test','ajans','cok-gizli-sifre') returning id";
+  await login(0);
+  const id=(await db.query<{id:string}>(insert,['A Marka','Instagram'])).rows[0].id;
+  await db.query(insert,['A Marka','TikTok']);
+  await assert.rejects(db.query(insert,['  ','GitHub']),/check constraint/);
+  await assert.rejects(db.query("insert into public.platform_accounts(url,username,password) values('https://example.test','ajans','x')"),/not-null/);
+  assert.equal((await db.query("update public.platform_accounts set brand='B Marka' where id=$1 returning id",[id])).rows.length,1);
+  await login(3);
+  await assert.rejects(db.query(insert,['A Marka','GitHub']),/row-level security/);
+  assert.equal((await db.query("update public.platform_accounts set brand='C Marka' where id=$1 returning id",[id])).rows.length,0);
+  await db.exec('reset role');
+  const logs=(await db.query<{details:string}>('select details from public.audit_logs where entity_id=$1 order by created_at',[id])).rows;
+  assert.ok(logs[0].details.startsWith('A Marka, Instagram: '));
+  assert.ok(logs[1].details.startsWith('B Marka, Instagram: '));
+  assert.ok(logs.every(l=>!l.details.includes('gizli')));
+ });
+ await db.exec('reset role');
+ const migration018=await readFile(new URL('../supabase/migrations/018_drop_platform_name.sql',import.meta.url),'utf8');
+ await db.exec(migration018);
+ await db.exec(migration018); // tekrar çalıştırılabilir
+ await t.test('platform adı kaldırılınca kayıt marka ve adresle açılır; yetki değişmez',async()=>{
+  const insert="insert into public.platform_accounts(brand,url,username,password) values('A Marka','https://yeni.example.test','ajans','cok-gizli-sifre') returning id";
+  await login(0);
+  const id=(await db.query<{id:string}>(insert)).rows[0].id;
+  await login(3);
+  await assert.rejects(db.query(insert),/row-level security/);
+  assert.equal((await db.query('select * from public.platform_accounts')).rows.length,0);
+  await db.exec('reset role');
+  assert.equal((await db.query("select 1 from information_schema.columns where table_name='platform_accounts' and column_name='platform'")).rows.length,0);
+  assert.equal((await db.query<{details:string}>('select details from public.audit_logs where entity_id=$1',[id])).rows[0].details,'A Marka: https://yeni.example.test (ajans)');
+ });
  }finally{await db.close()}
 });

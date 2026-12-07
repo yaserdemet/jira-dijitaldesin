@@ -1,7 +1,7 @@
 'use client';
 // Ekranların ortak görsel parçaları. İş kuralı içermez; yalnızca veriyi gösterir.
 import { useState, type ReactNode } from 'react';
-import { type Attachment, type Category, type Data, type Message, type Profile, type Task, maxAssignees } from '@/lib/domain';
+import { type Attachment, type Category, type Data, type Message, type PlatformAccount, type PlatformInput, type Profile, type Task, maxAssignees } from '@/lib/domain';
 import { type Guide, type GuideCategory, type GuideImage, type Notice, type WorkflowState, priorityClass, stateLabel, taskProgress, workflowState } from '@/lib/workflow';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -38,6 +38,10 @@ export type Props = {
   onGuide: (title: string, body: string, category: GuideCategory, images: { kept: GuideImage[]; files: File[] }, existing?: Guide) => Promise<boolean>;
   onGuideImageUrl: (image: GuideImage) => Promise<string>;
   onClearLogs: () => Promise<boolean>;
+  onClearError: () => void;
+  onLoadPlatforms: () => Promise<PlatformAccount[]>;
+  onSavePlatform: (input: PlatformInput, existing?: PlatformAccount) => Promise<boolean>;
+  onDeletePlatform: (entry: PlatformAccount) => Promise<boolean>;
   onDeleteTask: (t: Task) => Promise<boolean>;
   onResponsibilities: (id: string, technical: boolean, design: boolean) => Promise<boolean>;
   onAddUser: () => void; onPassword: (p: Profile) => void; onActive: (p: Profile) => void; onDelete: (p: Profile) => void;

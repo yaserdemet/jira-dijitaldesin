@@ -60,3 +60,31 @@ export function assignableProfiles(profiles: Profile[], category: Category): Pro
   const flagged = active.filter(p => canAssignCategory(p, category));
   return flagged.length ? flagged : active;
 }
+
+// Platform bilgileri yalnızca süper admin'e açıktır (016).
+export type PlatformAccount = {id:string;brand:string;url:string;username:string;password:string;created_at:string;updated_at:string};
+export const platformSchema=z.object({
+  brand:z.string().trim().min(1,'Marka adını yazın.').max(100,'Marka adı en fazla 100 karakter olabilir.'),
+  // “ornek.com” gibi yazılan adrese https:// eklenir; başka protokoller reddedilir.
+  url:z.string().trim().min(1,'Platform adresini yazın.')
+    .transform(v=>/^[a-z][a-z0-9+.-]*:\/\//i.test(v)?v:'https://'+v)
+    .pipe(z.url({protocol:/^https?$/,error:'Geçerli bir adres yazın. Örn. https://panel.ornek.com'}).max(500,'Adres en fazla 500 karakter olabilir.').regex(/^\S+$/,'Adreste boşluk olamaz.')),
+  username:z.string().trim().min(1,'Kullanıcı adını yazın.').max(200,'Kullanıcı adı en fazla 200 karakter olabilir.'),
+  // Şifre kırpılmaz: baştaki ve sondaki boşluk şifrenin parçası olabilir.
+  password:z.string().min(1,'Şifreyi yazın.').max(500,'Şifre en fazla 500 karakter olabilir.'),
+});
+export type PlatformInput = z.infer<typeof platformSchema>;
+// Marka adındaki büyük/küçük harf ve boşluk farkı ayrı grup açmaz.
+export const brandKey=(brand:string)=>brand.trim().toLocaleLowerCase('tr');
+export function groupByBrand(entries:PlatformAccount[]):{brand:string;entries:PlatformAccount[]}[]{
+  const groups=new Map<string,{brand:string;entries:PlatformAccount[]}>();
+  const sorted=[...entries].sort((a,b)=>brandKey(a.brand).localeCompare(brandKey(b.brand),'tr')||a.url.localeCompare(b.url,'tr'));
+  for(const entry of sorted){
+    const key=brandKey(entry.brand);
+    const group=groups.get(key)??{brand:entry.brand.trim(),entries:[]};
+    group.entries.push(entry);
+    groups.set(key,group);
+  }
+  return [...groups.values()];
+}
+export function canSeePlatforms(p:Profile){return p.role==='super_admin'}

@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {canEditGuide,maxGuideImages,validateImage, Attachment, Audit, Category, Data, Message, Profile, Task, TaskInput, assignableProfiles, assigneeNames, assigneesOf, canEdit, canManage, categories, taskSchema, validateFile } from '@/lib/domain';
+import {PlatformAccount,PlatformInput,canSeePlatforms,platformSchema,canEditGuide,maxGuideImages,validateImage, Attachment, Audit, Category, Data, Message, Profile, Task, TaskInput, assignableProfiles, assigneeNames, assigneesOf, canEdit, canManage, categories, taskSchema, validateFile } from '@/lib/domain';
 import { supabase, demoAllowed } from '@/lib/client';
 import { getDemoFile, putDemoFile, readDemo, saveDemo } from '@/lib/demo';
 import { AddUserDialog, CreateDialog, Login, PasswordDialog, maxRequestFiles } from './forms';
@@ -294,6 +294,58 @@ export default function Workspace(){
   await load();
   notify(removed+' denetim kaydı silindi.');
  }
+ // Platform bilgileri genel yüklemeye katılmaz; şifreler yalnızca sayfası açılınca okunur.
+ const demoPlatformsKey='akis-demo-platforms';
+ function requirePlatformAccess(){
+  if(!person||!canSeePlatforms(person))throw new Error('Platform bilgilerini yalnızca süper admin görebilir.');
+ }
+ function platformError(error:{code?:string;message:string}){
+  return new Error(['PGRST205','PGRST204','42703'].includes(error.code??'')?'Platform bilgileri için önce 016, 017 ve 018 numaralı veritabanı geçişlerini uygulayın.':'Platform bilgileri işlenemedi. Sayfayı yenileyip tekrar deneyin. '+error.message);
+ }
+ function readDemoPlatforms():PlatformAccount[]{
+  // Marka alanından önce kaydedilmiş deneme verisi, veritabanındaki varsayılanları alır.
+  const saved=JSON.parse(localStorage.getItem(demoPlatformsKey)??'[]') as PlatformAccount[];
+  return saved.map(x=>({...x,brand:x.brand??'Markasız'}));
+ }
+ function saveDemoPlatforms(list:PlatformAccount[],action:string,entry:PlatformAccount){
+  localStorage.setItem(demoPlatformsKey,JSON.stringify(list));
+  commit({...demoData.current,logs:[log(action,entry.id,`${entry.brand}: ${entry.url} (${entry.username})`),...demoData.current.logs]});
+ }
+ async function loadPlatforms():Promise<PlatformAccount[]>{
+  requirePlatformAccess();
+  if(demo)return readDemoPlatforms();
+  const {data,error}=await supabase!.from('platform_accounts').select('id,brand,url,username,password,created_at,updated_at').order('created_at',{ascending:false});
+  if(error)throw platformError(error);
+  return data as PlatformAccount[];
+ }
+ async function savePlatform(input:PlatformInput,existing?:PlatformAccount){
+  requirePlatformAccess();
+  const parsed=platformSchema.safeParse(input);
+  if(!parsed.success)throw new Error(parsed.error.issues[0].message);
+  const clean=parsed.data;
+  if(demo){
+   const now=new Date().toISOString(),list=readDemoPlatforms();
+   const entry:PlatformAccount=existing?{...existing,...clean,updated_at:now}:{...clean,id:uid(),created_at:now,updated_at:now};
+   saveDemoPlatforms(existing?list.map(x=>x.id===entry.id?entry:x):[entry,...list],existing?'Platform bilgisi düzenlendi':'Platform bilgisi eklendi',entry);
+  }else if(existing){
+   const {data:rows,error}=await supabase!.from('platform_accounts').update(clean).eq('id',existing.id).eq('updated_at',existing.updated_at).select('id');
+   if(error)throw platformError(error);
+   if(!rows.length)throw new Error('Kayıt siz düzenlerken değişti. Pencereyi kapatıp sayfayı yenileyin ve tekrar deneyin.');
+  }else{
+   const {error}=await supabase!.from('platform_accounts').insert(clean);
+   if(error)throw platformError(error);
+  }
+  notify(existing?'Platform bilgisi güncellendi.':'Platform bilgisi eklendi.');
+ }
+ async function deletePlatform(entry:PlatformAccount){
+  requirePlatformAccess();
+  if(demo)saveDemoPlatforms(readDemoPlatforms().filter(x=>x.id!==entry.id),'Platform bilgisi silindi',entry);
+  else{
+   const {error}=await supabase!.from('platform_accounts').delete().eq('id',entry.id);
+   if(error)throw platformError(error);
+  }
+  notify('Platform bilgisi silindi.');
+ }
  function cleanGuide(title:string,body:string,category:GuideCategory){
   if(!guideCategories.includes(category))throw new Error('Rehber için bir bölüm seçin.');
   if(title.trim().length<3||body.trim().length<10)throw new Error('Başlığı ve açıklamaları doldurun.');
@@ -392,7 +444,7 @@ export default function Workspace(){
  if(!person)return <Login busy={busy} configured={!!supabase} allowDemo={demoAllowed} onDemo={startDemo} error={error} run={run} session={session} onLogout={()=>run(async()=>{await supabase?.auth.signOut();setSession(null);setError('')})}/>;
  const clearError=()=>setError('');
  return <>
-  <WorkflowScreen data={data} person={person} demo={demo} busy={busy} notices={notices} guides={guides} error={creating||addingUser||pwTarget?'':error} toast={toast} onUser={p=>{setPerson(p);navigate('/')}} onLogout={()=>run(async()=>{if(!demo)await supabase!.auth.signOut();setDemo(false);setPerson(null);setData(empty)})} onCreate={c=>navigate('/yeni?kategori='+encodeURIComponent(c))} onUpdate={(t,patch,note)=>run(()=>updateTask(t,patch,note))} onArchive={ts=>run(()=>archiveTasks(ts))} onMessage={(t,body,recipient,parent,kind)=>run(()=>addMessage(t,body,kind,recipient,parent))} onFiles={(t,files,kind)=>run(async()=>{files.forEach(validateFile);for(const f of files)await upload(t.id,f,kind);await load();notify('Dosyalar eklendi.')})} onDownload={a=>run(()=>openFile(a))} onDeleteFile={a=>run(()=>deleteFile(a))} onPreview={(a,show)=>run(async()=>show(await fileUrl(a)))} onRead={ids=>run(()=>markRead(ids))} onGuide={(title,body,category,images,existing)=>run(()=>existing?editGuide(existing,title,body,category,images):addGuide(title,body,category,images))} onGuideImageUrl={guideImageUrl} onClearLogs={()=>run(clearLogs)} onDeleteTask={t=>run(()=>deleteTask(t))} onResponsibilities={(id,technical,design)=>run(()=>adminAction({action:"responsibilities",id,technical,design}))} onAddUser={()=>setAddingUser(true)} onPassword={setPwTarget} onActive={p=>run(()=>adminAction({action:'active',id:p.id,active:!p.active}))} onDelete={p=>run(()=>adminAction({action:'delete',id:p.id}))}/>
+  <WorkflowScreen data={data} person={person} demo={demo} busy={busy} notices={notices} guides={guides} error={creating||addingUser||pwTarget?'':error} toast={toast} onUser={p=>{setPerson(p);navigate('/')}} onLogout={()=>run(async()=>{if(!demo)await supabase!.auth.signOut();setDemo(false);setPerson(null);setData(empty)})} onCreate={c=>navigate('/yeni?kategori='+encodeURIComponent(c))} onUpdate={(t,patch,note)=>run(()=>updateTask(t,patch,note))} onArchive={ts=>run(()=>archiveTasks(ts))} onMessage={(t,body,recipient,parent,kind)=>run(()=>addMessage(t,body,kind,recipient,parent))} onFiles={(t,files,kind)=>run(async()=>{files.forEach(validateFile);for(const f of files)await upload(t.id,f,kind);await load();notify('Dosyalar eklendi.')})} onDownload={a=>run(()=>openFile(a))} onDeleteFile={a=>run(()=>deleteFile(a))} onPreview={(a,show)=>run(async()=>show(await fileUrl(a)))} onRead={ids=>run(()=>markRead(ids))} onGuide={(title,body,category,images,existing)=>run(()=>existing?editGuide(existing,title,body,category,images):addGuide(title,body,category,images))} onGuideImageUrl={guideImageUrl} onClearLogs={()=>run(clearLogs)} onClearError={()=>setError('')} onLoadPlatforms={loadPlatforms} onSavePlatform={(input,existing)=>run(()=>savePlatform(input,existing))} onDeletePlatform={entry=>run(()=>deletePlatform(entry))} onDeleteTask={t=>run(()=>deleteTask(t))} onResponsibilities={(id,technical,design)=>run(()=>adminAction({action:"responsibilities",id,technical,design}))} onAddUser={()=>setAddingUser(true)} onPassword={setPwTarget} onActive={p=>run(()=>adminAction({action:'active',id:p.id,active:!p.active}))} onDelete={p=>run(()=>adminAction({action:'delete',id:p.id}))}/>
   {creating&&<CreateDialog key={createCategory} tourUser={demo?'demo':person.id} profiles={data.profiles} category={createCategory} onCategory={c=>{history.replaceState(null,'','/yeni?kategori='+encodeURIComponent(c));setCreateCategory(c)}} busy={busy} error={error} onClearError={clearError} onClose={()=>{setCreating(false);navigate('/')}} onSubmit={(input,files)=>run(()=>createTask(input,files))}/>}
   {addingUser&&<AddUserDialog busy={busy} demo={demo} error={error} onClearError={clearError} onClose={()=>setAddingUser(false)} onSubmit={b=>run(()=>adminAction(b))}/>}
   {pwTarget&&<PasswordDialog busy={busy} target={pwTarget} self={pwTarget.id===person.id} error={error} onClearError={clearError} onClose={()=>setPwTarget(null)} onSubmit={pw=>run(()=>changePassword(pwTarget,pw))}/>}

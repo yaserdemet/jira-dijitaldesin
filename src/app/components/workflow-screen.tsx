@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Archive, ArrowLeft, Bell, BookOpen, Check, Compass, Download, FolderOpen, LoaderCircle, LogOut, Menu, Palette, Pencil, Plus, Search, Settings, Trash2, Wrench } from 'lucide-react';
-import { type Task, assigneesOf, canAssignCategory, canEditGuide, reportCsv } from '@/lib/domain';
+import { type Task, assigneesOf, canAssignCategory, canEditGuide, canSeePlatforms, reportCsv } from '@/lib/domain';
 import { type Guide, type GuideCategory, type Notice, type WorkflowState, categoryLabels, guideCategories, guideCategory, workflowState, workflowStates } from '@/lib/workflow';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -18,6 +18,7 @@ import { GuideGallery, GuideImagePicker } from './guide-images';
 import { Board, StateRail, TaskList } from './board';
 import { Avatar, ConfirmAction, EmptyState, Panel, type Props, formatDate, paths } from './screen-kit';
 import { useAvatar } from './avatar-store';
+import { PlatformsPage } from './platforms';
 import { TaskDetail } from './task-detail';
 import { ThemeSettingsPage, ThemeToggle, useThemeSync } from './theme-settings';
 import { forgetTours, startTour, useFirstVisitTour } from './tour';
@@ -45,6 +46,7 @@ const subtitles: Record<string, string> = {
   '/kayitlar': 'Talep, yorum, dosya ve kullanıcı işlemlerinin kaydı.',
   '/bildirimler': 'Sana yazılan yorumlar ve atamalar.',
   '/nasil-yapilir': 'Ekibin yazdığı adım adım rehberler.',
+  '/platformlar': 'Markaların platform giriş bilgileri. Bu sayfayı yalnızca süper admin görür.',
   '/ayarlar': 'Görünümü kendine göre ayarla. Değişiklikler hemen uygulanır.',
 };
 
@@ -86,12 +88,12 @@ export default function WorkflowScreen(p: Props) {
   const guide = p.guides.find(g => route === '/rehber/' + g.id);
   // Yeni talep penceresi açıkken (/yeni) arkada ana sayfa görünür.
   const home = route === '/' || route === '/yeni', reports = route === '/raporlar', team = route === '/ekip', logs = route === '/kayitlar', notifications = route === '/bildirimler', guides = route === '/nasil-yapilir';
-  const mine = route === '/islerim', created = route === '/actiklarim', archive = route === '/arsiv', settingsPage = route === '/ayarlar';
+  const mine = route === '/islerim', created = route === '/actiklarim', archive = route === '/arsiv', settingsPage = route === '/ayarlar', platforms = route === '/platformlar';
   const listing = !!category || mine || created || archive || route === '/talepler' || reports;
   // Raporlar arşivi de kapsar; arşiv sayfası yalnızca arşivi, diğer ekranlar yalnızca açık panoyu gösterir.
   const inScope = (t: Task) => (!category || t.category === category) && (!mine || assigneesOf(t).includes(p.person.id)) && (!created || t.creator_id === p.person.id) && (reports || (archive ? !!t.archived_at : !t.archived_at));
   const tasks = p.data.tasks.filter(t => inScope(t) && (filter === 'Tümü' || workflowState(t) === filter) && (priority === 'Tümü' || t.priority === priority) && (`${t.title} ${t.brand} ${t.number}`.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))) && (!reports || ((!from || t.created_at.slice(0, 10) >= from) && (!to || t.created_at.slice(0, 10) <= to))));
-  const titles: Record<string, string> = { '/islerim': 'İşlerim', '/actiklarim': 'Açtıklarım', '/arsiv': 'Arşiv', '/talepler': 'Tüm talepler', '/raporlar': 'Raporlar', '/ekip': 'Ekip', '/kayitlar': 'Denetim kayıtları', '/bildirimler': 'Bildirimler', '/nasil-yapilir': 'Nasıl yapılır', '/ayarlar': 'Ayarlar' };
+  const titles: Record<string, string> = { '/islerim': 'İşlerim', '/actiklarim': 'Açtıklarım', '/arsiv': 'Arşiv', '/talepler': 'Tüm talepler', '/raporlar': 'Raporlar', '/ekip': 'Ekip', '/kayitlar': 'Denetim kayıtları', '/bildirimler': 'Bildirimler', '/nasil-yapilir': 'Nasıl yapılır', '/ayarlar': 'Ayarlar', '/platformlar': 'Platformlar' };
   const shownGuides = p.guides.filter(g => guideTab === 'Tümü' || guideCategory(g) === guideTab);
   const events = [...p.data.events, ...p.data.tasks.filter(t => !p.data.events.some(e => e.task_id === t.id && e.action === 'Talep oluşturuldu')).map(t => ({ id: 'created-' + t.id, task_id: t.id, actor_id: t.creator_id, action: 'Talep oluşturuldu', details: t.title, created_at: t.created_at }))].sort((a, b) => b.created_at.localeCompare(a.created_at));
   function saveCsv() { const url = URL.createObjectURL(new Blob([reportCsv(tasks, p.data.profiles)], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = 'akis-rapor.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
@@ -118,7 +120,11 @@ export default function WorkflowScreen(p: Props) {
     </li>
   );
 
-  const navLinks = (vertical: boolean) => nav.map(([path, label]) => {
+  const links: [string, string][] = canSeePlatforms(p.person) ? [...nav, ['/platformlar', 'Platformlar']] : nav;
+  // Fazladan bağlantısı olan menü 768px'e sığmaz; o durumda açılır menü 860px'e kadar kalır.
+  const wideMenu = links.length > nav.length;
+
+  const navLinks = (vertical: boolean) => links.map(([path, label]) => {
     // Tek bir rehber açıkken de “Nasıl yapılır” seçili görünsün.
     const active = route === path || (path === '/nasil-yapilir' && route.startsWith('/rehber/'));
     return (
@@ -143,7 +149,7 @@ export default function WorkflowScreen(p: Props) {
         <div className="mx-auto flex h-14 max-w-[1360px] items-center gap-6 px-4 sm:px-6 md:gap-4 lg:gap-6">
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="-ml-2 md:hidden" aria-label="Menüyü aç" data-tour="menu-mobil"><Menu /></Button>
+              <Button variant="ghost" size="icon" className={cn('-ml-2', wideMenu ? 'min-[860px]:hidden' : 'md:hidden')} aria-label="Menüyü aç" data-tour="menu-mobil"><Menu /></Button>
             </SheetTrigger>
             <SheetContent side="left" className="w-64 p-4">
               <SheetTitle className="mb-4">Menü</SheetTitle>
@@ -153,7 +159,7 @@ export default function WorkflowScreen(p: Props) {
           <a href="/" onClick={e => { e.preventDefault(); go('/'); }} className="shrink-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 rounded">
             <img src="/logo.svg" alt="dijitaldesin" className="h-11 w-auto dark:invert" />
           </a>
-          <nav className="hidden h-full items-stretch gap-3 md:flex lg:gap-5" aria-label="Ana menü" data-tour="menu">{navLinks(false)}</nav>
+          <nav className={cn('hidden h-full items-stretch gap-3 lg:gap-5', wideMenu ? 'min-[860px]:flex' : 'md:flex')} aria-label="Ana menü" data-tour="menu">{navLinks(false)}</nav>
           <div className="ml-auto flex items-center gap-1">
             <ThemeToggle onToggle={() => setThemeVersion(v => v + 1)} />
             <Button variant="ghost" size="icon" aria-label="Ayarlar" data-tour="ayarlar" aria-current={settingsPage ? 'page' : undefined} className={cn(settingsPage && 'bg-accent text-accent-foreground')} onClick={() => go('/ayarlar')}>
@@ -367,6 +373,9 @@ export default function WorkflowScreen(p: Props) {
 
         {settingsPage && <ThemeSettingsPage key={themeVersion} person={p.person} />}
 
+        {/* key: kullanıcı değişince önceki kullanıcının listesi ekranda kalmasın. */}
+        {platforms && <PlatformsPage key={p.person.id} p={p} />}
+
         {logs && (
           <Panel
             className="max-w-4xl"
@@ -400,7 +409,7 @@ export default function WorkflowScreen(p: Props) {
           </Panel>
         )}
 
-        {!home && !listing && !selected && !guide && !guides && !team && !logs && !notifications && !settingsPage && (
+        {!home && !listing && !selected && !guide && !guides && !team && !logs && !notifications && !settingsPage && !platforms && (
           <EmptyState>Bu sayfa bulunamadı. Üst menüden devam edebilirsin.</EmptyState>
         )}
 

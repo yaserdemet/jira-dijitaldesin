@@ -43,6 +43,7 @@ Makinede RAM az: `next.config.ts` içindeki `experimental.cpus: 1` ayarını kal
 - Çalışan kalıcı silme (`delete_employee`, 007): giriş hesabı ve kişisel bilgiler silinir, profil satırı "Silinmiş kullanıcı" olarak kalır ki geçmiş bozulmasın; açık işlerden sorumluluk düşer. Süper admin ve kişinin kendisi silinemez. Silinenler (`deleted_at`) ekip listesinde görünmez.
 - Bölümde işaretli sorumlu yoksa herkes atanabilir; varsa yalnızca işaretli sorumlular.
 - Rehberi (Nasıl yapılır) yalnızca yazan kişi veya süper admin düzenler (013). Her rehberin bir bölümü vardır: Ticimax, İkas, Meta, Diğer (014). Rehbere en fazla 10 görsel eklenir; dosyalar `guide-images` depo alanında, listesi `guides.images` sütunundadır (015).
+- Platform bilgilerini (marka, adres, kullanıcı adı, şifre; `/platformlar`) yalnızca süper admin görür ve yönetir (016). Her kayıt bir markaya bağlıdır ve liste markaya göre gruplanır; marka ayrı tablo değil, metin sütunudur (017). Platform adı alanı ve öneri listeleri bilinçli olarak kaldırıldı (018). Şifre denetim kaydına yazılmaz; liste yalnızca sayfa açılınca okunur.
 - Teslim tarihi yok (bilinçli olarak kaldırıldı).
 - Yetki kuralları **hem** istemcide (kullanıcıya erken hata) **hem** veritabanında (asıl güvence: RLS + tetikleyiciler) uygulanır. Yalnızca istemcide kontrol yeterli değildir.
 

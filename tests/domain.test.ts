@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assignableProfiles,canManage,canEdit,validateFile,csvCell,taskSchema } from '../src/lib/domain';
+import { assignableProfiles,canManage,canEdit,validateFile,csvCell,taskSchema,platformSchema,groupByBrand } from '../src/lib/domain';
 import { canRequestRevision,stateLabel } from '../src/lib/workflow';
 import {seed} from '../src/lib/seed';
 test('çalışan başkasının işini değiştiremez veya onaylayamaz',()=>{const d=seed();const t=d.tasks[0];assert.equal(canEdit(t,d.profiles[2]),false);assert.equal(canManage(t,d.profiles[1]),false);assert.equal(canEdit(t,d.profiles[1]),true);assert.equal(canManage(t,d.profiles[3]),true);assert.equal(canManage(t,d.profiles[0]),true)});
@@ -20,4 +20,18 @@ test('açıklama isteğe bağlıdır; birden fazla sorumlu tekrarsız kaydedilir
  const shared=d.tasks.find(t=>t.assignee_ids.length>1)!;
  for(const id of shared.assignee_ids)assert.equal(canEdit(shared,d.profiles.find(p=>p.id===id)!),true);
  assert.equal(canEdit({...shared,assignee_ids:undefined as unknown as string[],assignee_id:'demo-4'},d.profiles.find(p=>p.id==='demo-4')!),true,'eski deneme verisi');
+});
+
+test('platform adresi tamamlanır; web dışı protokoller reddedilir',()=>{
+ const parse=(url:string)=>platformSchema.safeParse({brand:'A Marka',url,username:'ajans',password:' bosluklu '});
+ assert.equal(parse('panel.example.test').data?.url,'https://panel.example.test');
+ assert.equal(parse('http://example.test/giris').data?.url,'http://example.test/giris');
+ assert.equal(parse('panel.example.test').data?.password,' bosluklu ');
+ for(const url of ['','javascript:alert(1)','ftp://example.test','https://bos luk.test'])assert.equal(parse(url).success,false,url);
+});
+
+test('platform kayıtları markaya göre gruplanır; harf farkı ayrı marka açmaz',()=>{
+ const entry=(brand:string,site:string)=>({id:brand+site,brand,url:`https://${site}.test`,username:'a',password:'b',created_at:'',updated_at:''});
+ const groups=groupByBrand([entry('İkinci','tiktok'),entry('Birinci','tiktok'),entry('ikinci ','github'),entry('Birinci','instagram')]);
+ assert.deepEqual(groups.map(g=>g.entries.map(e=>e.url)),[['https://instagram.test','https://tiktok.test'],['https://github.test','https://tiktok.test']]);
 });
