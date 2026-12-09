@@ -465,5 +465,49 @@ test('PostgreSQL yetki politikaları ve revize işlemi',async t=>{
   assert.equal((await db.query("select 1 from information_schema.columns where table_name='platform_accounts' and column_name='platform'")).rows.length,0);
   assert.equal((await db.query<{details:string}>('select details from public.audit_logs where entity_id=$1',[id])).rows[0].details,'A Marka: https://yeni.example.test (ajans)');
  });
+ await db.exec('reset role');
+ const migration019=await readFile(new URL('../supabase/migrations/019_delete_own_notifications.sql',import.meta.url),'utf8');
+ await db.exec(migration019);
+ await db.exec(migration019); // tekrar çalıştırılabilir
+ await t.test('kullanıcı yalnızca kendi bildirimlerini siler',async()=>{
+  await db.exec('reset role');
+  for(const who of [ids[0],ids[3]]) await db.query("insert into public.notifications(recipient_id,task_id,body) values($1,$2,'Deneme')",[who,taskId]);
+  await login(3);
+  await db.query('delete from public.notifications');
+  assert.equal((await db.query('select 1 from public.notifications')).rows.length,0);
+  await login(0);
+  assert.equal((await db.query("select 1 from public.notifications where recipient_id=$1 and body='Deneme'",[ids[0]])).rows.length,1,'başkasının silmesi etkilemez');
+  await db.query('delete from public.notifications where recipient_id=$1',[ids[0]]);
+  assert.equal((await db.query('select 1 from public.notifications where recipient_id=$1',[ids[0]])).rows.length,0);
+ });
+ await db.exec('reset role');
+ await db.exec(await readFile(new URL('../supabase/migrations/020_edit_delete_messages.sql',import.meta.url),'utf8'));
+ await t.test('yorumu yalnızca yazan veya süper admin düzenler/siler; yanıtlar ve bildirim korunur',async()=>{
+  await db.exec('reset role');
+  await db.query('update public.profiles set active=true where id in ($1,$2)',[ids[2],ids[3]]);
+  await db.exec('alter table public.messages disable trigger audit_message'); // tohum kayıt: yazar/revize denetimini atla
+  const mk=async(author:number,kind:string,parent:string|null=null)=>(await db.query<{id:string}>("insert into public.messages(task_id,author_id,body,kind,parent_id) values($1,$2,'Eski metin',$3,$4) returning id",[taskId,ids[author],kind,parent])).rows[0].id;
+  const root=await mk(2,'comment'),reply=await mk(0,'comment',root),revision=await mk(0,'revision');
+  await db.exec('alter table public.messages enable trigger audit_message');
+  await db.query("insert into public.notifications(recipient_id,task_id,message_id,body) values($1,$2,$3,'Deneme')",[ids[0],taskId,root]);
+  await login(3);
+  await assert.rejects(db.query("select public.edit_message($1,'Hack')",[root]),/yazan kişi/);
+  await assert.rejects(db.query('select public.delete_message($1)',[root]),/yazan kişi/);
+  await login(2);
+  await assert.rejects(db.query("select public.edit_message($1,'   ')",[root]),/karakter/);
+  await db.query("select public.edit_message($1,'Yeni metin')",[root]);
+  const row=(await db.query<{body:string;edited_at:string|null}>('select body,edited_at from public.messages where id=$1',[root])).rows[0];
+  assert.equal(row.body,'Yeni metin');assert.ok(row.edited_at);
+  await login(0);
+  await assert.rejects(db.query("select public.edit_message($1,'Revize')",[revision]),/yorumlar/);
+  await db.query("select public.edit_message($1,'Admin düzenledi')",[root]);
+  await login(2);
+  await db.query('select public.delete_message($1)',[root]);
+  await db.exec('reset role');
+  assert.equal((await db.query('select 1 from public.messages where id=$1',[root])).rows.length,0);
+  assert.equal((await db.query('select 1 from public.notifications where message_id=$1',[root])).rows.length,0);
+  assert.equal((await db.query<{parent_id:string|null}>('select parent_id from public.messages where id=$1',[reply])).rows[0].parent_id,null,'yanıt korunur');
+  assert.ok((await db.query("select 1 from public.audit_logs where action in ('Yorum düzenlendi','Yorum silindi')")).rows.length>=3);
+ });
  }finally{await db.close()}
 });

@@ -1,8 +1,9 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {PlatformAccount,PlatformInput,canSeePlatforms,platformSchema,canEditGuide,maxGuideImages,validateImage, Attachment, Audit, Category, Data, Message, Profile, Task, TaskInput, assignableProfiles, assigneeNames, assigneesOf, canEdit, canManage, categories, taskSchema, validateFile } from '@/lib/domain';
+import {PlatformAccount,PlatformInput,canSeePlatforms,platformSchema,canEditGuide,maxGuideImages,validateImage, Attachment, Audit, Category, Data, Message, Profile, Task, TaskInput, assignableProfiles, assigneeNames, assigneesOf, canEdit, canEditMessage, canManage, categories, taskSchema, validateFile } from '@/lib/domain';
 import { supabase, demoAllowed } from '@/lib/client';
 import { getDemoFile, putDemoFile, readDemo, saveDemo } from '@/lib/demo';
+import { askPermissionOnFirstGesture, showDesktopNotice } from '@/lib/desktop-notify';
 import { AddUserDialog, CreateDialog, Login, PasswordDialog, maxRequestFiles } from './forms';
 import WorkflowScreen from './workflow-screen';
 import { PageLoader } from './screen-kit';
@@ -18,7 +19,7 @@ function visibleGuides(guides:Guide[]){
 const uid=()=>crypto.randomUUID();
 function download(blob:Blob,name:string){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 export default function Workspace(){
- const [data,setData]=useState<Data>(empty),[session,setSession]=useState<Session|null>(null),[person,setPerson]=useState<Profile|null>(null),[demo,setDemo]=useState(false),[ready,setReady]=useState(false);
+ const [data,setData]=useState<Data>(empty),[session,setSession]=useState<Session|null>(null),[person,setPerson]=useState<Profile|null>(null),[demo,setDemo]=useState(false),[ready,setReady]=useState(false),[loaded,setLoaded]=useState(false);
  const [creating,setCreating]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[toast,setToast]=useState(''),[addingUser,setAddingUser]=useState(false),[pwTarget,setPwTarget]=useState<Profile|null>(null);
  const demoData=useRef<Data>(empty);
  const sessionUser=useRef<string|null>(null);
@@ -38,7 +39,7 @@ export default function Workspace(){
  const notify=(s:string)=>{setToast(s);setTimeout(()=>setToast(''),4500)};
  const fail=(e:unknown)=>setError(e instanceof Error?e.message:typeof e==='object'&&e!==null&&'message' in e?String(e.message):'İşlem tamamlanamadı. Yeniden deneyin.');
  const load=useCallback(async()=>{
-  if(demo){setData({...demoData.current});return}
+  if(demo){setData({...demoData.current});setLoaded(true);return}
   if(!supabase||!session)return;
   const seq=++loadSeq.current;
   const outdated=()=>sessionUser.current!==session.user.id||seq!==loadSeq.current;
@@ -60,7 +61,7 @@ export default function Workspace(){
   const extra=await Promise.all([supabase.from('notifications').select('*').order('created_at',{ascending:false}).limit(500),supabase.from('guides').select('*').order('created_at',{ascending:false})]);
   for(const result of extra)if(result.error)throw new Error('Ekran güncellemesi için 003_workflow.sql veritabanı geçişini uygulayın. '+result.error.message);
   if(outdated())return;
-  setNotices(extra[0].data as Notice[]);setGuides(visibleGuides(extra[1].data as Guide[]));
+  setNotices(extra[0].data as Notice[]);setGuides(visibleGuides(extra[1].data as Guide[]));setLoaded(true);
  },[demo,session]);
  useEffect(()=>{
   if(!supabase){setReady(true);return;}
@@ -69,13 +70,15 @@ export default function Workspace(){
    if(sessionUser.current!==id){
     welcomePending.current=event==='SIGNED_IN'&&id!==null;
     sessionUser.current=id;
-    setPerson(null);setData(empty);setNotices([]);setGuides([]);setAddingUser(false);setPwTarget(null);
+    setPerson(null);setLoaded(false);setData(empty);setNotices([]);setGuides([]);setAddingUser(false);setPwTarget(null);
    }
    setSession(next);setReady(true);
   });
   return()=>subscription.unsubscribe();
  },[]);
- useEffect(()=>{if(session||demo)load().catch(fail)},[session,demo,load]);
+ // Masaüstü bildirimleri varsayılan açık; tarayıcı izni giriş yapıldıktan sonraki ilk tıklamada sorulur.
+ useEffect(()=>{if(!person)return;return askPermissionOnFirstGesture()},[person?.id]);
+ useEffect(()=>{if(session||demo)load().catch(e=>{fail(e);setLoaded(true)})},[session,demo,load]);
  // Anlık güncelleme: Realtime yalnızca "bir şey değişti" sinyali verir, veri yine load() ile RLS'li okunur.
  // Sekme arka plandayken yenilenmez; geri dönülünce kaçan değişiklik varsa bir kez yenilenir.
  useEffect(()=>{
@@ -117,6 +120,14 @@ export default function Workspace(){
    channel.on('postgres_changes',{event:'INSERT',schema:'public',table},schedule);
    channel.on('postgres_changes',{event:'UPDATE',schema:'public',table},schedule);
   }
+  // Masaüstü bildirimi: yeni bildirim satırı doğrudan olaydan gösterilir; sekme arka plandayken
+  // ekran yenilenmediği için load() beklenmez. Realtime RLS'yi uygular, yine de alıcı denetlenir.
+  const userId=session.user.id;
+  channel.on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications'},payload=>{
+   const n=payload.new as Notice;
+   if(n.recipient_id!==userId)return;
+   showDesktopNotice({id:n.id,body:n.body,onClick:()=>navigate('/talep/'+n.task_id+(n.message_id?'?yorum='+n.message_id:''))});
+  });
   // Silinen talep diğer ekranlardan da hemen kalksın. Olayda yalnızca talebin kimliği gelir;
   // talepleri zaten bütün üyeler görebildiği için bu bir şey açığa çıkarmaz.
   channel.on('postgres_changes',{event:'DELETE',schema:'public',table:'tasks'},schedule);
@@ -215,6 +226,22 @@ export default function Workspace(){
   }
   await load();notify(tasks.length+' iş arşivlendi.');
  }
+ // Yorumu düzenler/siler: yalnızca yazan kişi veya süper admin, yalnızca 'comment' türü (veritabanında edit_message/delete_message).
+ async function editMessage(m:Message,body:string){
+  if(!person||!canEditMessage(m,person))throw new Error('Yorumu yalnızca yazan kişi veya süper admin düzenleyebilir.');
+  const text=body.trim();if(!text)throw new Error('Yorum boş olamaz.');if(text.length>10000)throw new Error('Yorum en fazla 10.000 karakter olabilir.');
+  if(demo){const d=demoData.current,now=new Date().toISOString();commit({...d,messages:d.messages.map(x=>x.id===m.id?{...x,body:text,edited_at:now}:x),logs:[log('Yorum düzenlendi',m.task_id,text.slice(0,180)),...d.logs]})}
+  else{const {error}=await supabase!.rpc('edit_message',{target_id:m.id,new_body:text});if(error)throw new Error(error.code==='PGRST202'?'Önce 020_edit_delete_messages.sql geçişini uygulayın.':'Yorum düzenlenemedi: '+error.message);await load()}
+  notify('Yorum güncellendi.');
+ }
+ async function deleteMessage(m:Message){
+  if(!person||!canEditMessage(m,person))throw new Error('Yorumu yalnızca yazan kişi veya süper admin silebilir.');
+  if(demo){
+   const d=demoData.current,next=notices.filter(n=>n.message_id!==m.id);setNotices(next);localStorage.setItem('akis-demo-notices',JSON.stringify(next));
+   commit({...d,messages:d.messages.filter(x=>x.id!==m.id).map(x=>x.parent_id===m.id?{...x,parent_id:null}:x),logs:[log('Yorum silindi',m.task_id,m.body.slice(0,180)),...d.logs]});
+  }else{const {error}=await supabase!.rpc('delete_message',{target_id:m.id});if(error)throw new Error(error.code==='PGRST202'?'Önce 020_edit_delete_messages.sql geçişini uygulayın.':'Yorum silinemedi: '+error.message);await load()}
+  notify('Yorum silindi.');
+ }
  async function addMessage(t:Task,body:string,kind:Message['kind'],recipient:string|null=null,parent:string|null=null){
   if(!body.trim())return;if(body.length>10000)throw new Error('Açıklama en fazla 10.000 karakter olabilir.');
   if(parent){const original=data.messages.find(m=>m.id===parent&&m.task_id===t.id);if(!original)throw new Error('Yanıtlanan yorum bulunamadı.');recipient=original.author_id}
@@ -224,6 +251,8 @@ export default function Workspace(){
   await load();notify('Mesaj eklendi.');
  }
  async function markRead(ids:string[]){const now=new Date().toISOString();if(demo){const next=notices.map(n=>ids.includes(n.id)&&n.recipient_id===person!.id?{...n,read_at:now}:n);setNotices(next);localStorage.setItem('akis-demo-notices',JSON.stringify(next))}else{const {error}=await supabase!.from('notifications').update({read_at:now}).in('id',ids).eq('recipient_id',person!.id);if(error)throw error;await load()}}
+ // Oturum sahibinin bütün bildirimlerini kalıcı siler (veritabanında yalnızca kendi satırlarına izin verilir).
+ async function clearNotices(){if(demo){const next=notices.filter(n=>n.recipient_id!==person!.id);setNotices(next);localStorage.setItem('akis-demo-notices',JSON.stringify(next))}else{const {error}=await supabase!.from('notifications').delete().eq('recipient_id',person!.id);if(error)throw new Error(error.code==='42501'?'Önce 019_delete_own_notifications.sql geçişini uygulayın.':'Bildirimler silinemedi: '+error.message);await load()}}
  // Denetim kayıtlarını kalıcı siler; veritabanı yalnızca süper admin'e izin verir ve silme işlemini tek kayıtla iz olarak bırakır.
  // Sunucu uçlarına oturum anahtarıyla istek. Anahtarın süresi dolmak üzereyse önce yenilenir;
  // sunucu yine de oturumu reddederse (ör. başka sekme yenileme anahtarını kullandı) bir kez yenileyip tekrar dener.
@@ -444,7 +473,7 @@ export default function Workspace(){
  if(!person)return <Login busy={busy} configured={!!supabase} allowDemo={demoAllowed} onDemo={startDemo} error={error} run={run} session={session} onLogout={()=>run(async()=>{await supabase?.auth.signOut();setSession(null);setError('')})}/>;
  const clearError=()=>setError('');
  return <>
-  <WorkflowScreen data={data} person={person} demo={demo} busy={busy} notices={notices} guides={guides} error={creating||addingUser||pwTarget?'':error} toast={toast} onUser={p=>{setPerson(p);navigate('/')}} onLogout={()=>run(async()=>{if(!demo)await supabase!.auth.signOut();setDemo(false);setPerson(null);setData(empty)})} onCreate={c=>navigate('/yeni?kategori='+encodeURIComponent(c))} onUpdate={(t,patch,note)=>run(()=>updateTask(t,patch,note))} onArchive={ts=>run(()=>archiveTasks(ts))} onMessage={(t,body,recipient,parent,kind)=>run(()=>addMessage(t,body,kind,recipient,parent))} onFiles={(t,files,kind)=>run(async()=>{files.forEach(validateFile);for(const f of files)await upload(t.id,f,kind);await load();notify('Dosyalar eklendi.')})} onDownload={a=>run(()=>openFile(a))} onDeleteFile={a=>run(()=>deleteFile(a))} onPreview={(a,show)=>run(async()=>show(await fileUrl(a)))} onRead={ids=>run(()=>markRead(ids))} onGuide={(title,body,category,images,existing)=>run(()=>existing?editGuide(existing,title,body,category,images):addGuide(title,body,category,images))} onGuideImageUrl={guideImageUrl} onClearLogs={()=>run(clearLogs)} onClearError={()=>setError('')} onLoadPlatforms={loadPlatforms} onSavePlatform={(input,existing)=>run(()=>savePlatform(input,existing))} onDeletePlatform={entry=>run(()=>deletePlatform(entry))} onDeleteTask={t=>run(()=>deleteTask(t))} onResponsibilities={(id,technical,design)=>run(()=>adminAction({action:"responsibilities",id,technical,design}))} onAddUser={()=>setAddingUser(true)} onPassword={setPwTarget} onActive={p=>run(()=>adminAction({action:'active',id:p.id,active:!p.active}))} onDelete={p=>run(()=>adminAction({action:'delete',id:p.id}))}/>
+  <WorkflowScreen loading={!loaded} data={data} person={person} demo={demo} busy={busy} notices={notices} guides={guides} error={creating||addingUser||pwTarget?'':error} toast={toast} onUser={p=>{setPerson(p);navigate('/')}} onLogout={()=>run(async()=>{if(!demo)await supabase!.auth.signOut();setDemo(false);setPerson(null);setData(empty)})} onCreate={c=>navigate('/yeni?kategori='+encodeURIComponent(c))} onUpdate={(t,patch,note)=>run(()=>updateTask(t,patch,note))} onArchive={ts=>run(()=>archiveTasks(ts))} onEditMessage={(m,body)=>run(()=>editMessage(m,body))} onDeleteMessage={m=>run(()=>deleteMessage(m))} onMessage={(t,body,recipient,parent,kind)=>run(()=>addMessage(t,body,kind,recipient,parent))} onFiles={(t,files,kind)=>run(async()=>{files.forEach(validateFile);for(const f of files)await upload(t.id,f,kind);await load();notify('Dosyalar eklendi.')})} onDownload={a=>run(()=>openFile(a))} onDeleteFile={a=>run(()=>deleteFile(a))} onPreview={(a,show)=>run(async()=>show(await fileUrl(a)))} onRead={ids=>run(()=>markRead(ids))} onClearNotices={()=>run(clearNotices)} onGuide={(title,body,category,images,existing)=>run(()=>existing?editGuide(existing,title,body,category,images):addGuide(title,body,category,images))} onGuideImageUrl={guideImageUrl} onClearLogs={()=>run(clearLogs)} onClearError={()=>setError('')} onLoadPlatforms={loadPlatforms} onSavePlatform={(input,existing)=>run(()=>savePlatform(input,existing))} onDeletePlatform={entry=>run(()=>deletePlatform(entry))} onDeleteTask={t=>run(()=>deleteTask(t))} onResponsibilities={(id,technical,design)=>run(()=>adminAction({action:"responsibilities",id,technical,design}))} onAddUser={()=>setAddingUser(true)} onPassword={setPwTarget} onActive={p=>run(()=>adminAction({action:'active',id:p.id,active:!p.active}))} onDelete={p=>run(()=>adminAction({action:'delete',id:p.id}))}/>
   {creating&&<CreateDialog key={createCategory} tourUser={demo?'demo':person.id} profiles={data.profiles} category={createCategory} onCategory={c=>{history.replaceState(null,'','/yeni?kategori='+encodeURIComponent(c));setCreateCategory(c)}} busy={busy} error={error} onClearError={clearError} onClose={()=>{setCreating(false);navigate('/')}} onSubmit={(input,files)=>run(()=>createTask(input,files))}/>}
   {addingUser&&<AddUserDialog busy={busy} demo={demo} error={error} onClearError={clearError} onClose={()=>setAddingUser(false)} onSubmit={b=>run(()=>adminAction(b))}/>}
   {pwTarget&&<PasswordDialog busy={busy} target={pwTarget} self={pwTarget.id===person.id} error={error} onClearError={clearError} onClose={()=>setPwTarget(null)} onSubmit={pw=>run(()=>changePassword(pwTarget,pw))}/>}

@@ -256,9 +256,9 @@ export function CreateDialog({ profiles, category, onCategory, busy, error, onCl
                 <Input id="task-brand" required maxLength={100} value={input.brand} placeholder="Marka adı ya da İç Ekip" onChange={e => setInput({ ...input, brand: e.target.value })} />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="task-assignees">Sorumlular</Label>
+                <Label htmlFor="task-assignees">Sorumlular <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">(zorunlu)</span></Label>
                 <AssigneePicker
-                  id="task-assignees" keepOpen emptyLabel="Şimdilik atama"
+                  id="task-assignees" keepOpen emptyLabel="Sorumlu seç"
                   profiles={assignableProfiles(profiles, category)}
                   value={input.assignee_ids}
                   onChange={assignee_ids => setInput({ ...input, assignee_ids })}

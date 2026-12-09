@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { ConfirmAction, EmptyState, type Props } from './screen-kit';
+import { RowsSkeleton } from './skeletons';
 
 export function PlatformsPage({ p }: { p: Props }) {
   if (!canSeePlatforms(p.person)) return <EmptyState>Bu sayfayı yalnızca süper admin görebilir.</EmptyState>;
@@ -63,7 +64,7 @@ function PlatformList({ p }: { p: Props }) {
       {loadError ? (
         <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/8 px-4 py-3 text-sm text-destructive">{loadError}</p>
       ) : !entries ? (
-        <p role="status" className="text-sm text-muted-foreground">Yükleniyor...</p>
+        <RowsSkeleton rows={4} label="Platformlar yükleniyor" className="rounded-xl border bg-card px-5" />
       ) : !entries.length ? (
         <EmptyState>Henüz kayıt yok. “Platform ekle” ile ilk markanın platformunu kaydet.</EmptyState>
       ) : !groups.length ? (

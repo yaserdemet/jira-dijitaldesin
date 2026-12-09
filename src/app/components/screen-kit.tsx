@@ -28,13 +28,14 @@ export function PageLoader({ label = 'Yükleniyor...' }: { label?: string }) {
 }
 
 export type Props = {
-  data: Data; person: Profile; demo: boolean; busy: boolean; notices: Notice[]; guides: Guide[];
+  loading: boolean; data: Data; person: Profile; demo: boolean; busy: boolean; notices: Notice[]; guides: Guide[];
   onUser: (p: Profile) => void; onLogout: () => void; onCreate: (c: Category) => void;
   onUpdate: (t: Task, p: Partial<Task>, note?: { body: string; kind: Message['kind'] }) => Promise<boolean>;
   onArchive: (tasks: Task[]) => Promise<boolean>;
+  onEditMessage: (m: Message, body: string) => Promise<boolean>; onDeleteMessage: (m: Message) => Promise<boolean>;
   onMessage: (t: Task, body: string, recipient: string | null, parent: string | null, kind: Message['kind']) => Promise<boolean>;
   onFiles: (t: Task, files: File[], kind: Attachment['kind']) => Promise<boolean>;
-  onDownload: (a: Attachment) => void; onDeleteFile: (a: Attachment) => void; onPreview: (a: Attachment, show: (url: string) => void) => void; onRead: (ids: string[]) => Promise<boolean>;
+  onDownload: (a: Attachment) => void; onDeleteFile: (a: Attachment) => void; onPreview: (a: Attachment, show: (url: string) => void) => void; onRead: (ids: string[]) => Promise<boolean>; onClearNotices: () => Promise<boolean>;
   onGuide: (title: string, body: string, category: GuideCategory, images: { kept: GuideImage[]; files: File[] }, existing?: Guide) => Promise<boolean>;
   onGuideImageUrl: (image: GuideImage) => Promise<string>;
   onClearLogs: () => Promise<boolean>;

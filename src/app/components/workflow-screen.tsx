@@ -15,9 +15,11 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { GuideGallery, GuideImagePicker } from './guide-images';
+import { DetailSkeleton, GuideArticleSkeleton, GuideGridSkeleton, ListingSkeleton, NoticeListSkeleton, RowsSkeleton, TeamSkeleton, TimelineSkeleton } from './skeletons';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Board, StateRail, TaskList } from './board';
-import { Avatar, ConfirmAction, EmptyState, Panel, type Props, formatDate, paths } from './screen-kit';
-import { useAvatar } from './avatar-store';
+import { UserAvatar } from './user-avatar';
+import { ConfirmAction, EmptyState, Panel, type Props, formatDate, paths } from './screen-kit';
 import { PlatformsPage } from './platforms';
 import { TaskDetail } from './task-detail';
 import { ThemeSettingsPage, ThemeToggle, useThemeSync } from './theme-settings';
@@ -60,7 +62,6 @@ export default function WorkflowScreen(p: Props) {
   // Üst menüden tema değişince Ayarlar sayfası (açıksa) kayıtlı seçimi yeniden okusun.
   const [themeVersion, setThemeVersion] = useState(0);
   useThemeSync();
-  const { avatarSrc } = useAvatar(p.person.id);
   useEffect(() => { const read = () => setRoute(window.location.pathname); read(); window.addEventListener('popstate', read); return () => window.removeEventListener('popstate', read); }, []);
   // Deneme modunda kullanıcı değiştirmek turu yeniden açmasın diye tek anahtar kullanılır.
   const tourUser = p.demo ? 'demo' : p.person.id;
@@ -100,7 +101,9 @@ export default function WorkflowScreen(p: Props) {
 
   const counts = Object.fromEntries(workflowStates.map(s => [s, p.data.tasks.filter(t => inScope(t) && workflowState(t) === s).length])) as Record<WorkflowState, number>;
   const archivedCount = p.data.tasks.filter(t => t.archived_at && (!category || t.category === category) && (!mine || assigneesOf(t).includes(p.person.id)) && (!created || t.creator_id === p.person.id)).length;
-  const title = selected ? selected.title : guide ? guide.title : category ? categoryLabels[category] : titles[route] ?? 'Sayfa bulunamadı';
+  // Talep/rehber verisi gelmeden bu adresler "bulunamadı" gibi görünmesin.
+  const pending = p.loading && (route.startsWith('/talep/') || route.startsWith('/rehber/'));
+  const title = selected ? selected.title : guide ? guide.title : category ? categoryLabels[category] : titles[route] ?? (pending ? '' : 'Sayfa bulunamadı');
   const subtitle = selected ? `#${selected.number}, ${selected.brand}` : category ? departments.find(d => paths[d.slug] === category)?.desc : subtitles[route];
 
   const noticeRow = (n: Notice) => (
@@ -179,7 +182,7 @@ export default function WorkflowScreen(p: Props) {
                   aria-label={waiting ? `Hesap menüsü, seni bekleyen ${waiting} iş var` : 'Hesap menüsü'}
                   title={waiting ? `Seni bekleyen ${waiting} iş var` : undefined}
                 >
-                  <Avatar name={p.person.name} src={avatarSrc} />
+                  <UserAvatar user={p.person} />
                   {waiting > 0 && (
                     <span className="absolute -top-1 -right-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground ring-2 ring-background">
                       {waiting}
@@ -230,7 +233,7 @@ export default function WorkflowScreen(p: Props) {
               ) : (
                 <Button variant="ghost" size="sm" className="mb-2 -ml-2 text-muted-foreground" onClick={() => go('/')}><ArrowLeft /> Ana sayfa</Button>
               )}
-              <h1 className="text-3xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-4xl">{title}</h1>
+              {pending ? <Skeleton className="h-10 w-64 max-w-full" /> : <h1 className="text-3xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-4xl">{title}</h1>}
               {subtitle && <p className="mt-2 max-w-[70ch] text-muted-foreground">{subtitle}</p>}
             </div>
             {!selected && !guide && listing && (
@@ -240,7 +243,9 @@ export default function WorkflowScreen(p: Props) {
           </div>
         )}
 
-        {listing && (
+        {listing && p.loading && <ListingSkeleton board={layout === 'board' && !archive} />}
+
+        {listing && !p.loading && (
           <>
             {reports && (
               <div className="mb-6 flex flex-wrap items-end gap-4 rounded-xl border bg-card p-4">
@@ -290,7 +295,7 @@ export default function WorkflowScreen(p: Props) {
             )}
             {!tasks.length
               ? <EmptyState>{archive ? 'Arşiv boş.' : search || priority !== 'Tümü' || filter !== 'Tümü' ? 'Bu filtrelerle eşleşen talep yok. Filtreleri temizlemeyi dene.' : 'Burada henüz talep yok. “Yeni talep” ile ilkini aç.'}</EmptyState>
-              : layout === 'board' && !archive ? <Board tasks={tasks} p={p} open={t => go(taskPath(t))} doneByDay={mine} /> : <TaskList tasks={tasks} profiles={p.data.profiles} open={task => go(taskPath(task))} />}
+              : layout === 'board' && !archive ? <Board tasks={tasks} p={p} open={t => go(taskPath(t))} doneByDay={mine} showCreator={mine} /> : <TaskList tasks={tasks} profiles={p.data.profiles} open={task => go(taskPath(task))} showCreator={mine} />}
             {!archive && !reports && (
               <Button variant="ghost" className="mt-6 -ml-2 text-muted-foreground" onClick={() => go('/arsiv')}><Archive /> Arşivi aç ({archivedCount})</Button>
             )}
@@ -298,13 +303,26 @@ export default function WorkflowScreen(p: Props) {
         )}
 
         {selected && <TaskDetail task={selected} p={p} go={go} />}
+        {p.loading && route.startsWith('/talep/') && <DetailSkeleton />}
 
         {notifications && (
           <Panel
             className="max-w-3xl p-2"
-            action={<Button variant="ghost" size="sm" className="mt-2 mr-2" disabled={p.busy || !unread.length} onClick={() => p.onRead(unread.map(n => n.id))}><Check /> Tümünü okundu işaretle</Button>}
+            action={
+              <div className="mt-2 mr-2 flex gap-1">
+                <Button variant="ghost" size="sm" disabled={p.busy || !unread.length} onClick={() => p.onRead(unread.map(n => n.id))}><Check /> Tümünü okundu işaretle</Button>
+                <ConfirmAction
+                  destructive
+                  title="Bütün bildirimler silinsin mi?"
+                  description="Bütün bildirimlerin kalıcı olarak silinecek. Bu işlem geri alınamaz."
+                  confirmLabel="Hepsini sil"
+                  onConfirm={() => p.onClearNotices()}
+                  trigger={<Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={p.busy || !notices.length}><Trash2 /> Tümünü sil</Button>}
+                />
+              </div>
+            }
           >
-            {notices.length ? <ul>{notices.map(noticeRow)}</ul> : <p className="px-3 py-8 text-center text-sm text-muted-foreground">Henüz bildirim yok. Biri sana yorum yazınca ya da iş atayınca burada görünür.</p>}
+            {p.loading ? <NoticeListSkeleton /> : notices.length ? <ul>{notices.map(noticeRow)}</ul> : <p className="px-3 py-8 text-center text-sm text-muted-foreground">Henüz bildirim yok. Biri sana yorum yazınca ya da iş atayınca burada görünür.</p>}
           </Panel>
         )}
 
@@ -324,7 +342,8 @@ export default function WorkflowScreen(p: Props) {
                 ))}
               </TabsList>
               <TabsContent value={guideTab} className="grid flex-none content-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {shownGuides.map(g => (
+              {p.loading && <div className="col-span-full"><GuideGridSkeleton /></div>}
+              {!p.loading && shownGuides.map(g => (
                 <button
                   key={g.id} type="button" onClick={() => go('/rehber/' + g.id)}
                   className="rounded-xl border bg-card p-5 text-left transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -335,7 +354,7 @@ export default function WorkflowScreen(p: Props) {
                   <p className="mt-3 text-xs text-muted-foreground">{p.data.profiles.find(u => u.id === g.author_id)?.name ?? 'Bilinmeyen kullanıcı'}, {formatDate(g.created_at)}</p>
                 </button>
               ))}
-              {!shownGuides.length && <div className="col-span-full"><EmptyState>{guideTab === 'Tümü' ? 'Henüz rehber yok.' : 'Bu bölümde henüz rehber yok.'} “Yeni döküman ekle” ile ilkini aç.</EmptyState></div>}
+              {!p.loading && !shownGuides.length && <div className="col-span-full"><EmptyState>{guideTab === 'Tümü' ? 'Henüz rehber yok.' : 'Bu bölümde henüz rehber yok.'} “Yeni döküman ekle” ile ilkini aç.</EmptyState></div>}
               </TabsContent>
             </Tabs>
             <Dialog open={addingGuide} onOpenChange={setAddingGuide}>
@@ -355,6 +374,8 @@ export default function WorkflowScreen(p: Props) {
           </div>
         )}
 
+        {p.loading && route.startsWith('/rehber/') && <GuideArticleSkeleton />}
+
         {guide && editingGuide !== guide.id && (
           <article className="max-w-3xl rounded-xl border bg-card p-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -369,7 +390,7 @@ export default function WorkflowScreen(p: Props) {
           </article>
         )}
 
-        {team && <Team p={p} go={go} />}
+        {team && (p.loading ? <TeamSkeleton /> : <Team p={p} go={go} />)}
 
         {settingsPage && <ThemeSettingsPage key={themeVersion} person={p.person} />}
 
@@ -379,7 +400,7 @@ export default function WorkflowScreen(p: Props) {
         {logs && (
           <Panel
             className="max-w-4xl"
-            title={p.person.role === 'super_admin' ? `${p.data.logs.length} kayıt` : undefined}
+            title={p.person.role === 'super_admin' && !p.loading ? `${p.data.logs.length} kayıt` : undefined}
             action={p.person.role === 'super_admin' && p.data.logs.length > 0 ? (
               <ConfirmAction
                 destructive
@@ -395,7 +416,7 @@ export default function WorkflowScreen(p: Props) {
               />
             ) : undefined}
           >
-            {p.person.role === 'super_admin' ? (
+            {p.loading ? <RowsSkeleton label="Kayıtlar yükleniyor" /> : p.person.role === 'super_admin' ? (
               <ul className="divide-y">
                 {p.data.logs.map(l => (
                   <li key={l.id} className="grid gap-1 py-3 sm:grid-cols-[200px_minmax(0,1fr)_auto] sm:items-baseline sm:gap-4">
@@ -409,7 +430,7 @@ export default function WorkflowScreen(p: Props) {
           </Panel>
         )}
 
-        {!home && !listing && !selected && !guide && !guides && !team && !logs && !notifications && !settingsPage && !platforms && (
+        {!home && !listing && !selected && !guide && !guides && !team && !logs && !notifications && !settingsPage && !platforms && !pending && (
           <EmptyState>Bu sayfa bulunamadı. Üst menüden devam edebilirsin.</EmptyState>
         )}
 
@@ -447,7 +468,9 @@ function Home({ p, go, unread, noticeRow, events, firstName }: {
       <div className="min-w-0">
         <section className="pt-4 pb-10">
           <p className="text-muted-foreground">Hoş geldin, {firstName}.</p>
-          <h1 className="mt-2 max-w-[18ch] text-4xl leading-[1.05] font-semibold tracking-tight sm:text-5xl">{sentence}</h1>
+          {p.loading
+            ? <div className="mt-3 grid gap-3" role="status" aria-busy="true"><span className="sr-only">Yükleniyor...</span><Skeleton className="h-11 w-72 max-w-full" /><Skeleton className="h-11 w-48 max-w-full" /></div>
+            : <h1 className="mt-2 max-w-[18ch] text-4xl leading-[1.05] font-semibold tracking-tight sm:text-5xl">{sentence}</h1>}
           <div className="mt-6 flex flex-wrap gap-2">
             <Button size="lg" data-tour="yeni-talep" onClick={() => p.onCreate('Teknik İşlemler')}><Plus /> Yeni talep</Button>
             <Button size="lg" variant="outline" className="bg-card" onClick={() => go('/islerim')}>İşlerimi göster</Button>
@@ -479,7 +502,7 @@ function Home({ p, go, unread, noticeRow, events, firstName }: {
                     <span className="block font-display text-lg font-semibold hover:underline">{title}</span>
                     <span className="block text-sm text-muted-foreground">{desc}</span>
                   </a>
-                  <span className="text-sm text-muted-foreground tabular-nums"><span className="font-semibold text-foreground">{open}</span> açık iş</span>
+                  <span className="text-sm text-muted-foreground tabular-nums">{p.loading ? <Skeleton className="inline-block h-4 w-14 align-middle" /> : <><span className="font-semibold text-foreground">{open}</span> açık iş</>}</span>
                   <Button variant="outline" size="sm" className="bg-card" onClick={() => p.onCreate(paths[slug])}><Plus /> Talep aç</Button>
                 </li>
               );
@@ -490,7 +513,7 @@ function Home({ p, go, unread, noticeRow, events, firstName }: {
                 <span className="block font-display text-lg font-semibold hover:underline">Nasıl yapılır</span>
                 <span className="block text-sm text-muted-foreground">Ekibin yazdığı adım adım rehberler.</span>
               </a>
-              <span className="text-sm text-muted-foreground tabular-nums"><span className="font-semibold text-foreground">{p.guides.length}</span> rehber</span>
+              <span className="text-sm text-muted-foreground tabular-nums">{p.loading ? <Skeleton className="inline-block h-4 w-14 align-middle" /> : <><span className="font-semibold text-foreground">{p.guides.length}</span> rehber</>}</span>
             </li>
           </ul>
           <Button variant="link" className="mt-3 px-0" onClick={() => go('/talepler')}>Bütün açık talepleri gör</Button>
@@ -499,7 +522,7 @@ function Home({ p, go, unread, noticeRow, events, firstName }: {
 
       <aside className="lg:pt-4" data-tour="son-adimlar">
         <h2 className="text-lg font-semibold">Ekibin son adımları</h2>
-        {events.length ? (
+        {p.loading ? <TimelineSkeleton /> : events.length ? (
           <ol className="mt-4 ml-1 border-l border-foreground/15 pl-5">
             {events.slice(0, 12).map(e => (
               <li key={e.id} className="relative pb-4">
@@ -531,7 +554,7 @@ function Team({ p, go }: { p: Props; go: (path: string) => void }) {
         {p.data.profiles.filter(u => !u.deleted_at).map(u => (
           <li key={u.id} className={cn('flex flex-col rounded-xl border bg-card p-5', !u.active && 'bg-card/60')}>
             <div className="flex items-start gap-3">
-              <Avatar name={u.name} size="lg" />
+              <UserAvatar user={u} size="lg" />
               <div className="min-w-0 flex-1">
                 <h3 className="truncate text-base font-semibold">{u.name}</h3>
                 <p className="text-sm text-muted-foreground">{u.team}</p>

@@ -10,7 +10,8 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { Avatar, ConfirmAction, PriorityBadge, ProgressBar, type Props, StateBadge, stateStyle } from './screen-kit';
+import { UserAvatar } from './user-avatar';
+import { ConfirmAction, PriorityBadge, ProgressBar, type Props, StateBadge, stateStyle } from './screen-kit';
 
 /**
  * Baskı renk barı: işlerin durumlara dağılımı tek bir şeritte. Her bölüm aynı zamanda filtre düğmesi.
@@ -53,8 +54,8 @@ export function StateRail({ counts, filter, onFilter }: { counts: Record<Workflo
   );
 }
 
-/** doneByDay: Tamamlandı sütunu bitiş gününe göre şeritlerle ayrılır (İşlerim sayfası). */
-export function Board({ tasks, p, open, doneByDay }: { tasks: Task[]; p: Props; open: (t: Task) => void; doneByDay?: boolean }) {
+/** doneByDay: Tamamlandı sütunu bitiş gününe göre şeritlerle ayrılır; showCreator: kartta talebi açan görünür (İşlerim sayfası). */
+export function Board({ tasks, p, open, doneByDay, showCreator }: { tasks: Task[]; p: Props; open: (t: Task) => void; doneByDay?: boolean; showCreator?: boolean }) {
   // Küçük hareketler tıklama sayılır; dokunmatikte kısa basılı tutunca sürükleme başlar.
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -80,12 +81,12 @@ export function Board({ tasks, p, open, doneByDay }: { tasks: Task[]; p: Props; 
       onDragCancel={() => setDragging(null)}
     >
       <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {workflowStates.map(s => <Column key={s} state={s} tasks={tasks.filter(t => workflowState(t) === s)} p={p} open={open} byDay={doneByDay && s === 'Tamamlandı'} />)}
+        {workflowStates.map(s => <Column key={s} state={s} tasks={tasks.filter(t => workflowState(t) === s)} p={p} open={open} byDay={doneByDay && s === 'Tamamlandı'} showCreator={showCreator} />)}
       </div>
       <DragOverlay>
         {dragging && (
           <article className="rotate-2 cursor-grabbing rounded-lg border bg-card p-3 shadow-xl shadow-foreground/10">
-            <CardBody task={dragging} p={p} />
+            <CardBody task={dragging} p={p} showCreator={showCreator} />
           </article>
         )}
       </DragOverlay>
@@ -94,7 +95,7 @@ export function Board({ tasks, p, open, doneByDay }: { tasks: Task[]; p: Props; 
   );
 }
 
-function Column({ state, tasks, p, open, byDay }: { state: WorkflowState; tasks: Task[]; p: Props; open: (t: Task) => void; byDay?: boolean }) {
+function Column({ state, tasks, p, open, byDay, showCreator }: { state: WorkflowState; tasks: Task[]; p: Props; open: (t: Task) => void; byDay?: boolean; showCreator?: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: state });
   const archivable = state === 'Tamamlandı' ? tasks.filter(t => canEdit(t, p.person)) : [];
   return (
@@ -102,15 +103,18 @@ function Column({ state, tasks, p, open, byDay }: { state: WorkflowState; tasks:
       ref={setNodeRef}
       aria-label={`${state}, ${tasks.length} iş`}
       className={cn(
-        'min-h-48 rounded-xl bg-secondary/70 p-2 transition-colors',
+        // Sütun ekranın yüksekliğini aşmaz; kartlar kendi içinde kayar, sayfa uzamaz.
+        'flex max-h-[max(28rem,calc(100dvh-14rem))] min-h-48 flex-col rounded-xl bg-secondary/70 p-2 transition-colors',
         isOver && cn('bg-accent ring-2 ring-inset', stateStyle[state].ring),
       )}
     >
-      <header className="flex items-center gap-2 px-2 pt-1 pb-3">
+      <header className="flex shrink-0 items-center gap-2 px-2 pt-1 pb-3">
         <span className={cn('h-4 w-1 rounded-full', stateStyle[state].bar)} />
         <h2 className="text-[15px] font-semibold">{state}</h2>
         <span className="ml-auto text-sm font-semibold text-muted-foreground tabular-nums">{tasks.length}</span>
       </header>
+      {/* Kenar boşluğu: odak halkası ve kaydırma çubuğu kartları kesmesin. */}
+      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1 [scrollbar-gutter:stable]">
       {byDay ? (
         <div className="flex flex-col gap-3">
           {groupByCompletionDay(tasks).map(day => (
@@ -119,16 +123,17 @@ function Column({ state, tasks, p, open, byDay }: { state: WorkflowState; tasks:
                 <span className="truncate">{day.label}</span>
                 <span className="ml-auto tabular-nums">{day.tasks.length}</span>
               </h3>
-              {day.tasks.map(t => <TaskCard key={t.id} task={t} p={p} open={() => open(t)} />)}
+              {day.tasks.map(t => <TaskCard key={t.id} task={t} p={p} open={() => open(t)} showCreator={showCreator} />)}
             </section>
           ))}
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          {tasks.map(t => <TaskCard key={t.id} task={t} p={p} open={() => open(t)} />)}
+          {tasks.map(t => <TaskCard key={t.id} task={t} p={p} open={() => open(t)} showCreator={showCreator} />)}
         </div>
       )}
       {!tasks.length && <p className="px-2 py-8 text-center text-sm text-muted-foreground">Bir kartı buraya sürükle</p>}
+      </div>
       {archivable.length > 0 && (
         <ConfirmAction
           title="Tamamlananlar arşive taşınsın mı?"
@@ -136,7 +141,7 @@ function Column({ state, tasks, p, open, byDay }: { state: WorkflowState; tasks:
           confirmLabel="Arşive taşı"
           onConfirm={() => p.onArchive(archivable)}
           trigger={
-            <Button variant="ghost" size="sm" className="mt-2 w-full text-muted-foreground" disabled={p.busy}>
+            <Button variant="ghost" size="sm" className="mt-2 w-full shrink-0 text-muted-foreground" disabled={p.busy}>
               <Archive /> Tamamlananları arşivle
             </Button>
           }
@@ -146,7 +151,7 @@ function Column({ state, tasks, p, open, byDay }: { state: WorkflowState; tasks:
   );
 }
 
-function TaskCard({ task, p, open }: { task: Task; p: Props; open: () => void }) {
+function TaskCard({ task, p, open, showCreator }: { task: Task; p: Props; open: () => void; showCreator?: boolean }) {
   const can = canEdit(task, p.person);
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({ id: task.id, disabled: !can || p.busy });
   return (
@@ -163,7 +168,7 @@ function TaskCard({ task, p, open }: { task: Task; p: Props; open: () => void })
         isDragging && 'opacity-30',
       )}
     >
-      <CardBody task={task} p={p} />
+      <CardBody task={task} p={p} showCreator={showCreator} />
       {canManage(task, p.person) && (
         // Kart sürüklenebilir ve tıklanınca açılır; düğme ve onay penceresi bu olaylara karışmasın.
         <div
@@ -190,7 +195,7 @@ function TaskCard({ task, p, open }: { task: Task; p: Props; open: () => void })
   );
 }
 
-function CardBody({ task: t, p }: { task: Task; p: Props }) {
+function CardBody({ task: t, p, showCreator }: { task: Task; p: Props; showCreator?: boolean }) {
   const people = assigneesOf(t).flatMap(id => p.data.profiles.find(u => u.id === id) ?? []);
   const names = people.map(u => u.name);
   const comments = p.data.messages.filter(m => m.task_id === t.id).length;
@@ -202,6 +207,9 @@ function CardBody({ task: t, p }: { task: Task; p: Props }) {
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">#{t.number}</span>
       </div>
       <h3 className="mt-1.5 font-sans text-sm leading-snug font-semibold [overflow-wrap:anywhere]">{t.title}</h3>
+      {showCreator && (
+        <p className="mt-1 truncate text-xs text-muted-foreground">Açan: {p.data.profiles.find(u => u.id === t.creator_id)?.name ?? 'Bilinmeyen kullanıcı'}</p>
+      )}
       {state === 'Sorun Var' && t.issue_description && (
         <p className="mt-2 line-clamp-2 rounded-md bg-destructive/8 px-2 py-1.5 text-xs leading-relaxed text-destructive">{t.issue_description}</p>
       )}
@@ -220,10 +228,10 @@ function CardBody({ task: t, p }: { task: Task; p: Props }) {
           {people.length ? (
             <span className="flex shrink-0 -space-x-1.5">
               {people.slice(0, 3).map(u => (
-                <span key={u.id} className="rounded-full ring-2 ring-card"><Avatar name={u.name} size="sm" /></span>
+                <span key={u.id} className="rounded-full ring-2 ring-card"><UserAvatar user={u} size="sm" /></span>
               ))}
             </span>
-          ) : <Avatar size="sm" />}
+          ) : <UserAvatar size="sm" />}
         </span>
       </footer>
     </>
@@ -265,11 +273,12 @@ function ProblemDialog({ task, p, onClose }: { task: Task; p: Props; onClose: ()
   );
 }
 
-export function TaskList({ tasks, profiles, open }: { tasks: Task[]; profiles: Profile[]; open: (task: Task) => void }) {
+export function TaskList({ tasks, profiles, open, showCreator }: { tasks: Task[]; profiles: Profile[]; open: (task: Task) => void; showCreator?: boolean }) {
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
-      <Table aria-label="Talep listesi">
-        <TableHeader>
+    <div className="overflow-hidden rounded-xl border bg-card">
+      {/* Liste ekran yüksekliğini aşmaz; satırlar kendi içinde kayar, başlık yerinde kalır. */}
+      <Table aria-label="Talep listesi" containerClassName="max-h-[max(28rem,calc(100dvh-14rem))] overflow-y-auto">
+        <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
           <TableRow>
             <TableHead className="min-w-64">Talep</TableHead>
             <TableHead>Durum</TableHead>
@@ -288,6 +297,9 @@ export function TaskList({ tasks, profiles, open }: { tasks: Task[]; profiles: P
                 <div className="mt-0.5 text-xs text-muted-foreground">
                   #{task.number}, {task.brand}, {categoryLabels[task.category]}
                 </div>
+                {showCreator && (
+                  <div className="mt-0.5 text-xs text-muted-foreground">Açan: {profiles.find(u => u.id === task.creator_id)?.name ?? 'Bilinmeyen kullanıcı'}</div>
+                )}
               </TableCell>
               <TableCell><StateBadge task={task} /></TableCell>
               <TableCell><ProgressBar task={task} /></TableCell>

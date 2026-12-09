@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { Archive, CornerDownRight, Download, FileText, Paperclip, RotateCcw, Trash2, XCircle } from 'lucide-react';
-import { type Attachment, type Message, type Task, assignableProfiles, assigneeNames, assigneesOf, canEdit, canManage } from '@/lib/domain';
+import { Archive, CornerDownRight, Download, FileText, Paperclip, Pencil, RotateCcw, Trash2, XCircle } from 'lucide-react';
+import { type Attachment, type Message, type Task, assignableProfiles, assigneeNames, assigneesOf, canEdit, canEditMessage, canManage } from '@/lib/domain';
 import { type WorkflowState, canRequestRevision, categoryLabels, taskProgress, workflowPatch, workflowState, workflowStates } from '@/lib/workflow';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -9,7 +9,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { AssigneePicker, Avatar, ConfirmAction, Panel, PriorityBadge, ProgressBar, type Props, StateBadge, formatDate, stateStyle } from './screen-kit';
+import { UserAvatar } from './user-avatar';
+import { AssigneePicker, ConfirmAction, Panel, PriorityBadge, ProgressBar, type Props, StateBadge, formatDate, stateStyle } from './screen-kit';
 
 const NONE = '__none';
 
@@ -248,6 +249,8 @@ function Conversation({ task, p }: { task: Task; p: Props }) {
   const [recipient, setRecipient] = useState('');
   const [parent, setParent] = useState<string | null>(null);
   const [kind, setKind] = useState<Message['kind']>('comment');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
   const messages = p.data.messages.filter(m => m.task_id === task.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
   const name = (id?: string | null) => p.data.profiles.find(u => u.id === id)?.name;
 
@@ -257,7 +260,7 @@ function Conversation({ task, p }: { task: Task; p: Props }) {
         <ul className="grid gap-4">
           {messages.map(m => (
             <li id={'yorum-' + m.id} key={m.id} className={cn('flex gap-3 rounded-lg', m.parent_id && 'ml-8')}>
-              <Avatar name={name(m.author_id)} />
+              <UserAvatar user={p.data.profiles.find(u => u.id === m.author_id)} />
               <div className="min-w-0 flex-1">
                 {m.parent_id && (
                   <p className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -273,11 +276,50 @@ function Conversation({ task, p }: { task: Task; p: Props }) {
                     </span>
                   )}
                   <span className="text-xs text-muted-foreground">{formatDate(m.created_at)}</span>
+                  {m.edited_at && <span className="text-xs text-muted-foreground">(düzenlendi)</span>}
                 </p>
-                <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{m.body}</p>
-                <button type="button" className="mt-1 text-xs font-medium text-primary hover:underline" onClick={() => { setParent(m.id); setRecipient(m.author_id); }}>
-                  Yanıtla
-                </button>
+                {editing === m.id ? (
+                  <form
+                    className="mt-1 grid gap-2"
+                    onSubmit={async e => {
+                      e.preventDefault();
+                      if (await p.onEditMessage(m, draft)) setEditing(null);
+                    }}
+                  >
+                    <Label htmlFor={'duzenle-' + m.id} className="sr-only">Yorumu düzenle</Label>
+                    <Textarea id={'duzenle-' + m.id} value={draft} onChange={e => setDraft(e.target.value)} maxLength={10000} rows={3} required />
+                    <div className="flex gap-2">
+                      <Button type="submit" size="sm" disabled={p.busy || !draft.trim()}>Kaydet</Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(null)}>Vazgeç</Button>
+                    </div>
+                  </form>
+                ) : (
+                  <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{m.body}</p>
+                )}
+                <div className="mt-1 flex items-center gap-3">
+                  <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => { setParent(m.id); setRecipient(m.author_id); }}>
+                    Yanıtla
+                  </button>
+                  {canEditMessage(m, p.person) && editing !== m.id && (
+                    <>
+                      <button type="button" className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" disabled={p.busy} onClick={() => { setEditing(m.id); setDraft(m.body); }}>
+                        <Pencil className="size-3" /> Düzenle
+                      </button>
+                      <ConfirmAction
+                        destructive
+                        title="Yorum silinsin mi?"
+                        description="Bu yorum kalıcı olarak silinecek. Bu işlem geri alınamaz."
+                        confirmLabel="Sil"
+                        onConfirm={() => p.onDeleteMessage(m)}
+                        trigger={
+                          <button type="button" className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-destructive" disabled={p.busy}>
+                            <Trash2 className="size-3" /> Sil
+                          </button>
+                        }
+                      />
+                    </>
+                  )}
+                </div>
               </div>
             </li>
           ))}

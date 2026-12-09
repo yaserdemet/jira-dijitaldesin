@@ -8,8 +8,11 @@ import {
 } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import type { Profile } from '@/lib/domain';
+import { defaultAvatarId } from '@/lib/default-avatar';
 import { avatarOptions, useAvatar } from './avatar-store';
-import { Avatar, PriorityBadge } from './screen-kit';
+import { DesktopNotifySection } from './notification-settings';
+import { PriorityBadge } from './screen-kit';
+import { UserAvatar } from './user-avatar';
 
 const prefersDark = () => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
 
@@ -116,7 +119,8 @@ function OptionSample({ kind, option }: { kind: ThemeKind; option: ThemeOption }
 }
 
 export function ThemeSettingsPage({ person }: { person: Profile }) {
-  const { avatarId, avatarSrc, setAvatar } = useAvatar(person.id);
+  const { avatarId, setAvatar } = useAvatar(person.id);
+  const defaultSrc = avatarOptions.find(a => a.id === defaultAvatarId(person))?.src;
   const [settings, setSettings] = useState<ThemeSettings>(() => (typeof window === 'undefined' ? defaultTheme : readSettings()));
   const [systemDark, setSystemDark] = useState(prefersDark);
   useEffect(() => {
@@ -143,10 +147,10 @@ export function ThemeSettingsPage({ person }: { person: Profile }) {
         <section className="grid gap-4 p-5 md:grid-cols-[220px_minmax(0,1fr)]" data-tour="ayar-avatar">
           <div>
             <h2 id="theme-avatar" className="font-sans text-base font-semibold">Avatar</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Üst menüde senin yerine görünür. Seçim bu tarayıcıda saklanır.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Üst menüde ve işlerde senin yerine görünür. İlk seçenek sana atanan varsayılan avatardır. Seçim bu tarayıcıda saklanır.</p>
           </div>
           <div role="radiogroup" aria-labelledby="theme-avatar" className="flex flex-wrap content-start items-center gap-3">
-            {[{ id: null, src: null }, ...avatarOptions].map((option, i) => {
+            {[{ id: null, src: defaultSrc }, ...avatarOptions].map((option, i) => {
               const active = avatarId === option.id;
               return (
                 <button
@@ -154,8 +158,8 @@ export function ThemeSettingsPage({ person }: { person: Profile }) {
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  aria-label={option.id ? `Avatar ${i}` : 'Baş harf'}
-                  title={option.id ? `Avatar ${i}` : 'Baş harf'}
+                  aria-label={option.id ? `Avatar ${i}` : 'Varsayılan avatar'}
+                  title={option.id ? `Avatar ${i}` : 'Varsayılan'}
                   onClick={() => setAvatar(option.id)}
                   className={cn(
                     'rounded-full p-0.5 ring-offset-2 ring-offset-card transition-shadow focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none',
@@ -170,6 +174,7 @@ export function ThemeSettingsPage({ person }: { person: Profile }) {
             })}
           </div>
         </section>
+        <DesktopNotifySection />
         {sections.map(({ kind, title, description, lightOnly }) => {
           const disabled = lightOnly && dark;
           return (
@@ -220,7 +225,7 @@ export function ThemeSettingsPage({ person }: { person: Profile }) {
             <footer className="mt-3 flex items-center gap-2">
               <PriorityBadge priority="Yüksek" />
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><MessageSquare className="size-3.5" /> 2</span>
-              <span className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">{person.name.split(' ')[0]} <Avatar name={person.name} src={avatarSrc} size="sm" /></span>
+              <span className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">{person.name.split(' ')[0]} <UserAvatar user={person} size="sm" /></span>
             </footer>
           </article>
         </div>

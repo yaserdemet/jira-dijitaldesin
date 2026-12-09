@@ -15,7 +15,8 @@ test('açıklama isteğe bağlıdır; birden fazla sorumlu tekrarsız kaydedilir
  const parsed=taskSchema.parse({...base,notes:'   ',assignee_ids:['demo-1','demo-2','demo-1']});
  assert.equal(parsed.notes,null);
  assert.deepEqual(parsed.assignee_ids,['demo-1','demo-2']);
- assert.equal(taskSchema.parse({...base,notes:' Ek bilgi ',assignee_ids:[]}).notes,'Ek bilgi');
+ assert.equal(taskSchema.parse({...base,notes:' Ek bilgi ',assignee_ids:['demo-1']}).notes,'Ek bilgi');
+ assert.equal(taskSchema.safeParse({...base,assignee_ids:[]}).success,false,'sorumlu zorunlu');
  assert.equal(taskSchema.safeParse({...base,assignee_ids:Array.from({length:11},(_,i)=>'p'+i)}).success,false);
  const shared=d.tasks.find(t=>t.assignee_ids.length>1)!;
  for(const id of shared.assignee_ids)assert.equal(canEdit(shared,d.profiles.find(p=>p.id===id)!),true);
