@@ -295,7 +295,7 @@ export default function WorkflowScreen(p: Props) {
             )}
             {!tasks.length
               ? <EmptyState>{archive ? 'Arşiv boş.' : search || priority !== 'Tümü' || filter !== 'Tümü' ? 'Bu filtrelerle eşleşen talep yok. Filtreleri temizlemeyi dene.' : 'Burada henüz talep yok. “Yeni talep” ile ilkini aç.'}</EmptyState>
-              : layout === 'board' && !archive ? <Board tasks={tasks} p={p} open={t => go(taskPath(t))} doneByDay={mine} showCreator={mine} /> : <TaskList tasks={tasks} profiles={p.data.profiles} open={task => go(taskPath(task))} showCreator={mine} />}
+              : layout === 'board' && !archive ? <Board tasks={tasks} p={p} open={t => go(taskPath(t))} doneByDay={mine || reports || !!category} showCreator={mine} /> : <TaskList tasks={tasks} profiles={p.data.profiles} open={task => go(taskPath(task))} showCreator={mine} />}
             {!archive && !reports && (
               <Button variant="ghost" className="mt-6 -ml-2 text-muted-foreground" onClick={() => go('/arsiv')}><Archive /> Arşivi aç ({archivedCount})</Button>
             )}
