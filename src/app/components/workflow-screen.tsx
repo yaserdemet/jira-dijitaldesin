@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { GuideGallery, GuideImagePicker } from './guide-images';
 import { DetailSkeleton, GuideArticleSkeleton, GuideGridSkeleton, ListingSkeleton, NoticeListSkeleton, RowsSkeleton, TeamSkeleton, TimelineSkeleton } from './skeletons';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -59,6 +60,8 @@ export default function WorkflowScreen(p: Props) {
   const [editingGuide, setEditingGuide] = useState<string | null>(null);
   // Sekme burada tutulur; bir rehberden listeye dönünce aynı sekme açık kalır.
   const [guideTab, setGuideTab] = useState<GuideCategory | 'Tümü'>('Tümü');
+  const [guideSearch, setGuideSearch] = useState('');
+  const debouncedGuideSearch = useDebouncedValue(guideSearch, 300);
   // Üst menüden tema değişince Ayarlar sayfası (açıksa) kayıtlı seçimi yeniden okusun.
   const [themeVersion, setThemeVersion] = useState(0);
   useThemeSync();
@@ -95,7 +98,8 @@ export default function WorkflowScreen(p: Props) {
   const inScope = (t: Task) => (!category || t.category === category) && (!mine || assigneesOf(t).includes(p.person.id)) && (!created || t.creator_id === p.person.id) && (reports || (archive ? !!t.archived_at : !t.archived_at));
   const tasks = p.data.tasks.filter(t => inScope(t) && (filter === 'Tümü' || workflowState(t) === filter) && (priority === 'Tümü' || t.priority === priority) && (`${t.title} ${t.brand} ${t.number}`.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))) && (!reports || ((!from || t.created_at.slice(0, 10) >= from) && (!to || t.created_at.slice(0, 10) <= to))));
   const titles: Record<string, string> = { '/islerim': 'İşlerim', '/actiklarim': 'Açtıklarım', '/arsiv': 'Arşiv', '/talepler': 'Tüm talepler', '/raporlar': 'Raporlar', '/ekip': 'Ekip', '/kayitlar': 'Denetim kayıtları', '/bildirimler': 'Bildirimler', '/nasil-yapilir': 'Nasıl yapılır', '/ayarlar': 'Ayarlar', '/platformlar': 'Platformlar' };
-  const shownGuides = p.guides.filter(g => guideTab === 'Tümü' || guideCategory(g) === guideTab);
+  const guideQuery = debouncedGuideSearch.trim().toLocaleLowerCase('tr');
+  const shownGuides = p.guides.filter(g => (guideTab === 'Tümü' || guideCategory(g) === guideTab) && (!guideQuery || `${g.title} ${g.body}`.toLocaleLowerCase('tr').includes(guideQuery)));
   const events = [...p.data.events, ...p.data.tasks.filter(t => !p.data.events.some(e => e.task_id === t.id && e.action === 'Talep oluşturuldu')).map(t => ({ id: 'created-' + t.id, task_id: t.id, actor_id: t.creator_id, action: 'Talep oluşturuldu', details: t.title, created_at: t.created_at }))].sort((a, b) => b.created_at.localeCompare(a.created_at));
   function saveCsv() { const url = URL.createObjectURL(new Blob([reportCsv(tasks, p.data.profiles)], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = 'akis-rapor.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 
@@ -328,6 +332,10 @@ export default function WorkflowScreen(p: Props) {
 
         {guides && (
           <>
+            <div className="relative min-w-0 sm:max-w-sm">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input aria-label="Rehber ara" placeholder="Başlık veya açıklamada ara" value={guideSearch} onChange={e => setGuideSearch(e.target.value)} className="bg-card pl-8" />
+            </div>
             <Tabs value={guideTab} onValueChange={v => setGuideTab(v as GuideCategory | 'Tümü')} className="min-w-0 content-start gap-4">
               <TabsList aria-label="Rehber bölümleri" className="max-w-full flex-wrap group-data-horizontal/tabs:h-auto">
                 {(['Tümü', ...guideCategories] as const).map(name => (
@@ -354,7 +362,7 @@ export default function WorkflowScreen(p: Props) {
                   <p className="mt-3 text-xs text-muted-foreground">{p.data.profiles.find(u => u.id === g.author_id)?.name ?? 'Bilinmeyen kullanıcı'}, {formatDate(g.created_at)}</p>
                 </button>
               ))}
-              {!p.loading && !shownGuides.length && <div className="col-span-full"><EmptyState>{guideTab === 'Tümü' ? 'Henüz rehber yok.' : 'Bu bölümde henüz rehber yok.'} “Yeni döküman ekle” ile ilkini aç.</EmptyState></div>}
+              {!p.loading && !shownGuides.length && <div className="col-span-full"><EmptyState>{guideQuery ? 'Aramanla eşleşen rehber yok.' : <>{guideTab === 'Tümü' ? 'Henüz rehber yok.' : 'Bu bölümde henüz rehber yok.'} “Yeni döküman ekle” ile ilkini aç.</>}</EmptyState></div>}
               </TabsContent>
             </Tabs>
             <Dialog open={addingGuide} onOpenChange={setAddingGuide}>
