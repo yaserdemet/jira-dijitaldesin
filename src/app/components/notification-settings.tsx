@@ -26,7 +26,7 @@ export function DesktopNotifySection() {
     <section className="grid gap-4 p-5 md:grid-cols-[220px_minmax(0,1fr)]" data-tour="ayar-bildirim">
       <div>
         <h2 id="theme-desktop-notify" className="font-sans text-base font-semibold">Masaüstü bildirimleri</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Başka bir sekmedeyken yeni yorum ya da atama geldiğinde haber verir. Varsayılan olarak açıktır; tarayıcı izin isterse “İzin ver” de. Uygulama sekmesi açık kalmalı.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Yeni yorum ya da atama geldiğinde bildirim gösterir, uyarı sesi çalar ve tarayıcı sekmesi yanıp söner. Varsayılan olarak açıktır; tarayıcı izin isterse “İzin ver” de. Uygulama sekmesi açık kalmalı.</p>
       </div>
       <div className="grid content-start gap-3">
         {permission === 'unsupported' ? (

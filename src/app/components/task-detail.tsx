@@ -343,7 +343,7 @@ function Conversation({ task, p }: { task: Task; p: Props }) {
           <Select value={recipient || NONE} disabled={!!parent} onValueChange={v => setRecipient(v === NONE ? '' : v)}>
             <SelectTrigger aria-label="Bildirim alıcısı" className="w-52 bg-card"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={NONE}>Kimseye bildirme</SelectItem>
+              <SelectItem value={NONE}>Sahip ve sorumlular</SelectItem>
               {p.data.profiles.filter(u => u.active || u.id === recipient).map(u => (
                 <SelectItem key={u.id} value={u.id}>{u.name}{!u.active ? ' (erişimi kapalı)' : ''}</SelectItem>
               ))}

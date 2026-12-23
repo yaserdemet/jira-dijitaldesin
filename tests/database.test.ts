@@ -509,5 +509,27 @@ test('PostgreSQL yetki politikaları ve revize işlemi',async t=>{
   assert.equal((await db.query<{parent_id:string|null}>('select parent_id from public.messages where id=$1',[reply])).rows[0].parent_id,null,'yanıt korunur');
   assert.ok((await db.query("select 1 from public.audit_logs where action in ('Yorum düzenlendi','Yorum silindi')")).rows.length>=3);
  });
+ await db.exec('reset role');
+ await db.exec(await readFile(new URL('../supabase/migrations/021_notify_comments.sql',import.meta.url),'utf8'));
+ await t.test('yorum bildirimi talep sahibine, sorumlulara ve seçilen kişiye gider; yazana ve pasif hesaba gitmez',async()=>{
+  await db.exec('reset role');
+  await db.query('update public.profiles set active=true where id in ($1,$2,$3)',[ids[1],ids[2],ids[3]]);
+  await login(0);
+  const task=(await db.query<{id:string}>("insert into public.tasks(title,description,category,brand,creator_id,assignee_ids,status) values('Yorum talebi','Bildirim denemesi','Diğer Talepler','İç Ekip',$1,$2,'Atandı') returning id",[ids[0],[ids[1],ids[2]]])).rows[0].id;
+  const write=async(author:number,kind:string,recipient:string|null=null)=>{
+   await login(author);
+   const id=(await db.query<{id:string}>('insert into public.messages(task_id,author_id,body,kind,recipient_id) values($1,$2,$3,$4,$5) returning id',[task,ids[author],'Bakar mısınız?',kind,recipient])).rows[0].id;
+   await db.exec('reset role');
+   const rows=(await db.query<{recipient_id:string;body:string}>('select recipient_id,body from public.notifications where message_id=$1 order by recipient_id',[id])).rows;
+   return rows.map(r=>[ids.indexOf(r.recipient_id),r.body.endsWith('sana bir yorum yazdı.')] as const);
+  };
+
+  assert.deepEqual(await write(1,'comment'),[[0,false],[2,false]],'sahip ve diğer sorumlu; yazan almaz');
+  assert.deepEqual(await write(0,'comment',ids[1]),[[1,true],[2,false]],'seçilen sorumlu tek bildirim alır');
+  assert.deepEqual(await write(1,'delivery'),[[0,false],[2,false]],'teslim açıklaması da bildirir');
+  await db.query('update public.profiles set active=false where id=$1',[ids[2]]);
+  assert.deepEqual(await write(1,'comment'),[[0,false]],'pasif hesap almaz');
+  assert.ok((await db.query("select 1 from public.task_events where task_id=$1 and action='Yorum eklendi'",[task])).rows.length>=3,'geçmiş kaydı sürer');
+ });
  }finally{await db.close()}
 });

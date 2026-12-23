@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {PlatformAccount,PlatformInput,canSeePlatforms,platformSchema,canEditGuide,maxGuideImages,validateImage, Attachment, Audit, Category, Data, Message, Profile, Task, TaskInput, assignableProfiles, assigneeNames, assigneesOf, canEdit, canEditMessage, canManage, categories, taskSchema, validateFile } from '@/lib/domain';
 import { supabase, demoAllowed } from '@/lib/client';
 import { getDemoFile, putDemoFile, readDemo, saveDemo } from '@/lib/demo';
-import { askPermissionOnFirstGesture, showDesktopNotice } from '@/lib/desktop-notify';
+import { askPermissionOnFirstGesture, announceNotice, createNoticeTracker } from '@/lib/desktop-notify';
+import { stopTabAlert } from '@/lib/tab-alert';
+import { unlockSoundOnGesture } from '@/lib/notice-sound';
 import { AddUserDialog, CreateDialog, Login, PasswordDialog, maxRequestFiles } from './forms';
 import WorkflowScreen from './workflow-screen';
 import { PageLoader } from './screen-kit';
@@ -27,6 +29,7 @@ export default function Workspace(){
  const welcomePending=useRef(false);
  // Üst üste başlayan yüklemelerde yalnızca en yenisinin sonucu yazılır; yavaş kalan eski yükleme yeni veriyi ezmez.
  const loadSeq=useRef(0);
+ const noticeTracker=useRef<ReturnType<typeof createNoticeTracker<Notice>>|null>(null);
  const [notices,setNotices]=useState<Notice[]>([]),[guides,setGuides]=useState<Guide[]>([]);
  const [createCategory,setCreateCategory]=useState<Category>('Teknik İşlemler');
  useEffect(()=>{const sync=()=>{
@@ -78,7 +81,27 @@ export default function Workspace(){
  },[]);
  // Masaüstü bildirimleri varsayılan açık; tarayıcı izni giriş yapıldıktan sonraki ilk tıklamada sorulur.
  useEffect(()=>{if(!person)return;return askPermissionOnFirstGesture()},[person?.id]);
+ useEffect(()=>{if(!person)return;return unlockSoundOnGesture()},[person?.id]);
  useEffect(()=>{if(session||demo)load().catch(e=>{fail(e);setLoaded(true)})},[session,demo,load]);
+ // Sekme arkadayken canlı bağlantı kopabilir ya da oturum anahtarı eskiyebilir; ekran yenilemesi de
+ // ertelendiği için bildirimler ayrıca yoklanır. Sorgu, süresi dolan anahtarı da yeniler.
+ // Anahtar kullanıcı kimliği: anahtar yenilenince görülen bildirimler unutulmasın.
+ const userId=session?.user.id;
+ useEffect(()=>{
+  const db=supabase;
+  if(!db||!userId||demo)return;
+  let stopped=false;
+  const tracker=createNoticeTracker<Notice>(n=>announceNotice({id:n.id,body:n.body,onClick:()=>navigate('/talep/'+n.task_id+(n.message_id?'?yorum='+n.message_id:''))}));
+  noticeTracker.current=tracker;
+  const check=async()=>{
+   const {data:rows,error}=await db.from('notifications').select('*').eq('recipient_id',userId).is('read_at',null).order('created_at',{ascending:false}).limit(20);
+   // Geçici ağ hatasında kullanıcı rahatsız edilmez; sonraki yoklama yeniden dener.
+   if(!stopped&&!error)tracker.sync(rows as Notice[]);
+  };
+  void check();
+  const timer=setInterval(()=>void check(),30000);
+  return()=>{stopped=true;clearInterval(timer);noticeTracker.current=null;stopTabAlert()};
+ },[userId,demo]);
  // Anlık güncelleme: Realtime yalnızca "bir şey değişti" sinyali verir, veri yine load() ile RLS'li okunur.
  // Sekme arka plandayken yenilenmez; geri dönülünce kaçan değişiklik varsa bir kez yenilenir.
  useEffect(()=>{
@@ -122,11 +145,10 @@ export default function Workspace(){
   }
   // Masaüstü bildirimi: yeni bildirim satırı doğrudan olaydan gösterilir; sekme arka plandayken
   // ekran yenilenmediği için load() beklenmez. Realtime RLS'yi uygular, yine de alıcı denetlenir.
-  const userId=session.user.id;
   channel.on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications'},payload=>{
    const n=payload.new as Notice;
    if(n.recipient_id!==userId)return;
-   showDesktopNotice({id:n.id,body:n.body,onClick:()=>navigate('/talep/'+n.task_id+(n.message_id?'?yorum='+n.message_id:''))});
+   noticeTracker.current?.offer(n);
   });
   // Silinen talep diğer ekranlardan da hemen kalksın. Olayda yalnızca talebin kimliği gelir;
   // talepleri zaten bütün üyeler görebildiği için bu bir şey açığa çıkarmaz.
@@ -246,7 +268,8 @@ export default function Workspace(){
   if(!body.trim())return;if(body.length>10000)throw new Error('Açıklama en fazla 10.000 karakter olabilir.');
   if(parent){const original=data.messages.find(m=>m.id===parent&&m.task_id===t.id);if(!original)throw new Error('Yanıtlanan yorum bulunamadı.');recipient=original.author_id}
   const id=uid();
-  if(demo){const entry={id,task_id:t.id,author_id:person!.id,body:body.trim(),kind,recipient_id:recipient,parent_id:parent,created_at:new Date().toISOString()};commit({...demoData.current,messages:[...demoData.current.messages,entry],events:[{id:uid(),task_id:t.id,actor_id:person!.id,action:'Yorum eklendi',details:body.trim().slice(0,180),created_at:entry.created_at},...demoData.current.events],logs:[log(kind==='delivery'?'Çözüm açıklaması eklendi':'Yorum eklendi',t.id,t.title),...demoData.current.logs]});demoNotice(recipient,t.id,person!.name+' sana bir yorum yazdı.',id)}
+  if(demo){const entry={id,task_id:t.id,author_id:person!.id,body:body.trim(),kind,recipient_id:recipient,parent_id:parent,created_at:new Date().toISOString()};commit({...demoData.current,messages:[...demoData.current.messages,entry],events:[{id:uid(),task_id:t.id,actor_id:person!.id,action:'Yorum eklendi',details:body.trim().slice(0,180),created_at:entry.created_at},...demoData.current.events],logs:[log(kind==='delivery'?'Çözüm açıklaması eklendi':'Yorum eklendi',t.id,t.title),...demoData.current.logs]});// 021_notify_comments.sql kuralının deneme modundaki karşılığı.
+   for(const target of new Set([recipient,...(kind==='revision'?[]:[t.creator_id,...assigneesOf(t)])]))demoNotice(target,t.id,person!.name+(target===recipient?' sana bir yorum yazdı.':' bir talebe yorum yazdı.'),id)}
   else {const {error}=await supabase!.from('messages').insert({id,task_id:t.id,author_id:person!.id,body:body.trim(),kind,recipient_id:recipient,parent_id:parent});if(error)throw error}
   await load();notify('Mesaj eklendi.');
  }
